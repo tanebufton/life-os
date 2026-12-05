@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-const B = await import("../src/lib/bookmarks.ts"); const T = await import("../src/lib/tasks.ts"); const Tg = await import("../src/lib/tags.ts"); const S = await import("../src/lib/search.ts");
+const B = await import("../src/lib/bookmarks.ts"); const { db } = await import("../src/lib/db.ts"); const T = await import("../src/lib/tasks.ts"); const Tg = await import("../src/lib/tags.ts"); const S = await import("../src/lib/search.ts");
 let n = 0; const ok = (m: string) => { n++; console.log("  ✓", m); };
 
 assert.equal(B.normalizeUrl("example.com/a"), "https://example.com/a"); assert.throws(() => B.normalizeUrl("javascript:alert(1)"), /link/); assert.throws(() => B.normalizeUrl("hello"), /link/); assert.throws(() => B.normalizeUrl(" "), /Paste/);
@@ -43,4 +43,17 @@ const moved = B.listBookmarks({ q: "tool.example" })[0]; assert.equal(moved.titl
 assert.equal(B.listBookmarks({ q: "blog.example" })[0].title, "blog.example.net");
 ok("moving keeps the title, notes and tags, sends the task to Trash (restorable), and leaves tasks without links alone");
 
+const pid = Number(db.prepare("INSERT INTO projects (name) VALUES ('House')").run().lastInsertRowid), other = Number(db.prepare("INSERT INTO projects (name) VALUES ('Work')").run().lastInsertRowid);
+const h = B.saveBookmark({ url: "https://paint.example.com", project_id: pid }).id, loose = B.saveBookmark({ url: "https://loose.example.com" }).id;
+assert.deepEqual(B.listBookmarks({ project: pid }).map((x: any) => x.id), [h]); assert.equal(B.getBookmark(h)!.project_name, "House"); assert.equal(B.bookmarkCount(pid), 1);
+assert.ok(B.listBookmarks({ project: null }).some((x: any) => x.id === loose)); assert.ok(!B.listBookmarks({ project: null }).some((x: any) => x.id === h));
+ok("a bookmark belongs to a project, and ones saved without a project wait as not filed");
+B.saveBookmark({ url: "https://paint.example.com", notes: "x" }); assert.equal(B.getBookmark(h)!.project_id, pid); B.saveBookmark({ url: "https://loose.example.com", project_id: other }); assert.equal(B.getBookmark(loose)!.project_id, other);
+B.updateBookmark(loose, { project_id: null }); assert.equal(B.getBookmark(loose)!.project_id, null);
+ok("saving again without a project keeps its project; filing and unfiling work");
+assert.equal(B.projectFor("house"), pid); assert.equal(B.projectFor(other), other); assert.equal(B.projectFor(""), null); assert.throws(() => B.projectFor("Nope"), /No project/);
+ok("projects can be named (any capitals) or given by id; unknown ones are refused");
+const pt = T.createTask({ title: "https://tiles.example.com", project_id: pid }); B.tasksToBookmarks([pt]); assert.equal(B.listBookmarks({ q: "tiles" })[0].project_id, pid);
+ok("a link task moved over keeps its project");
+db.prepare("DELETE FROM projects WHERE id=?").run(other); B.updateBookmark(loose, { project_id: null });
 console.log(`\n${n} checks passed`);

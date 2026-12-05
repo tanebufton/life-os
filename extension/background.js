@@ -29,7 +29,7 @@ function menus() {
   });
 }
 async function bookmarkAndTell(url, title) {
-  try { const r = await addBookmark({ url, title }); flash("✓", "#1f845a", r.created ? "Bookmarked in LifeOS" : "Already bookmarked in LifeOS"); }
+  try { const { project } = await get(); const r = await addBookmark({ url, title, ...(project ? { project } : {}) }); flash("✓", "#1f845a", r.created ? "Bookmarked in LifeOS" : "Already bookmarked in LifeOS"); }
   catch (e) { flash("!", "#d44c47", e.message); }
 }
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {

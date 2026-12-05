@@ -8,7 +8,7 @@ Add the page you're on to LifeOS, see what's due and tick it off, and record voi
 
 ## What it does
 - **Toolbar popup**
-  - **Page**: the current page's title and address, plus any text you had selected, ready to save as a task, a bookmark or a note. Choose a follow-up date (today, tomorrow, next week), a project, tags and priority.
+  - **Page**: the current page's title and address, plus any text you had selected, ready to save as a task, a bookmark or a note. Bookmarks go into the project you pick (right-click bookmarks use your default project from settings). Choose a follow-up date (today, tomorrow, next week), a project, tags and priority.
   - **Today**: what's due and overdue, with tick boxes, and a quick-add box that understands "call mum tomorrow 5pm #family".
   - **Voice**: hold the button or the Space bar, speak, let go.
 - **Right-click** a page, selected text, or a link → **Add … to LifeOS**, or **Bookmark … in LifeOS** for a page or link.
