@@ -13,7 +13,7 @@ import { setSetting } from "./settings";
 import { completeTask, reopenTask } from "./tasks";
 import { createToken } from "./tokens";
 import { deleteAttachment } from "./attachments";
-import { deleteBookmark, enrichBookmark, saveBookmark, tasksToBookmarks, updateBookmark } from "./bookmarks";
+import { deleteBookmark, enrichBookmark, projectFor, saveBookmark, tasksToBookmarks, updateBookmark } from "./bookmarks";
 import { deleteField, moveField, saveField, setFieldValue, type FieldInput } from "./fields";
 import { deleteRule, runBoardAutomations, saveRule, type RuleInput } from "./automations";
 import { parsePrefs } from "./sidebar";
@@ -182,14 +182,14 @@ export async function testPushAction(endpoint?: string): Promise<R> {
 
 // ---------- bookmarks ----------
 /** Save a link. The page title is fetched when no title was typed (a few seconds at most; the bookmark is saved either way). */
-export async function saveBookmarkAction(input: { url: string; title?: string; notes?: string; tags?: string }): Promise<R & { id?: number }> {
+export async function saveBookmarkAction(input: { url: string; title?: string; notes?: string; tags?: string; project_id?: number | null }): Promise<R & { id?: number }> {
   try {
-    const r = saveBookmark({ url: input.url, title: input.title, notes: input.notes, tags: parseTags(input.tags ?? "") });
+    const r = saveBookmark({ url: input.url, title: input.title, notes: input.notes, tags: parseTags(input.tags ?? ""), project_id: projectFor(input.project_id) });
     if (r.created) await enrichBookmark(r.id);
     revalidatePath("/", "layout"); return { ok: true, id: r.id, message: r.created ? "Bookmark saved" : "You already had that link, so it was updated" };
   } catch (e) { return { ok: false, error: (e as Error).message }; }
 }
-export async function updateBookmarkAction(id: number, p: { url: string; title: string; notes: string; tags: string }): Promise<R> { return run(() => { if (!updateBookmark(id, { ...p, tags: parseTags(p.tags) })) throw new Error("That bookmark no longer exists"); }); }
+export async function updateBookmarkAction(id: number, p: { url: string; title: string; notes: string; tags: string; project_id: number | null }): Promise<R> { return run(() => { if (!updateBookmark(id, { ...p, tags: parseTags(p.tags), project_id: projectFor(p.project_id) })) throw new Error("That bookmark no longer exists"); }); }
 export async function deleteBookmarkAction(id: number): Promise<R> { return run(() => { if (!deleteBookmark(id)) throw new Error("That bookmark was already deleted"); return "Bookmark deleted"; }); }
 /** Move the chosen link tasks to Bookmarks. The tasks go to Trash, so this can be undone from there for 30 days. */
 export async function moveLinkTasksAction(ids: number[]): Promise<R> {

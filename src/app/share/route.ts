@@ -5,7 +5,7 @@ import { enrichBookmark, saveBookmark } from "@/lib/bookmarks";
 import { isOn } from "@/lib/features";
 import { firstUrl, hostOf } from "@/lib/ui";
 
-/** Web Share Target: share a page/text from your phone's share sheet. Links go to Bookmarks (when it's on); plain text goes to the Inbox. */
+/** Web Share Target: share a page/text from your phone's share sheet. Links go to Bookmarks, waiting under "Not in a project" to be filed (when Bookmarks is on); plain text goes to the Inbox. */
 export async function POST(req: Request) {
   const f = await req.formData();
   const s = (k: string) => String(f.get(k) ?? "").trim();
@@ -14,7 +14,7 @@ export async function POST(req: Request) {
     try {
       const extra = s("text").replace(url, "").trim(), title = s("title") && s("title") !== url ? s("title") : "";
       const r = saveBookmark({ url, title, notes: extra && extra !== title ? extra : "", source: "share" }); if (r.created) await enrichBookmark(r.id);
-      return NextResponse.redirect(new URL("/bookmarks?shared=1", req.url), 303);
+      return NextResponse.redirect(new URL("/bookmarks?project=none&shared=1", req.url), 303);
     } catch { /* not a link we can keep: fall back to a task */ }
   }
   const title = (s("title") || s("text").replace(url, "").trim() || (url ? hostOf(url) : "")).slice(0, 200);

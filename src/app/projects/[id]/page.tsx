@@ -21,9 +21,13 @@ import { hasCustomColumns } from "@/lib/statuses";
 import { queryTasks } from "@/lib/tasks";
 import { listFields, fieldValuesFor } from "@/lib/fields";
 import { projectKey } from "@/lib/ui";
+import { AddBookmark, BookmarkRow } from "@/components/bookmarks";
+import { FilterChip } from "@/components/chip";
+import { bookmarkCount, listBookmarks } from "@/lib/bookmarks";
+import { tagsFor } from "@/lib/entitytags";
 
 export const dynamic = "force-dynamic";
-type SP = BoardParams & { tab?: string; dir?: string };
+type SP = BoardParams & { tab?: string; dir?: string; bq?: string; btag?: string };
 
 /** A project is its own workspace: overview, list, board, table, notes, voice memos and goals, all scoped to it. */
 export default async function ProjectPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<SP> }) {
@@ -37,6 +41,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
     ...(isOn("board") ? [{ k: "board", label: "Board", icon: "board" }] : []), { k: "table", label: "Table", icon: "grid" },
     ...(isOn("notes") ? [{ k: "notes", label: "Notes", icon: "notes", n: notes.length }] : []),
         ...(isOn("goals") ? [{ k: "goals", label: "Goals", icon: "goals", n: goals.length }] : []),
+    ...(isOn("bookmarks") ? [{ k: "bookmarks", label: "Bookmarks", icon: "bookmark", n: bookmarkCount(id) }] : []),
   ];
   // No view in the address: open to the project's chosen view (if it's still available), else the overview.
   if (!sp.tab && p.default_view && tabs.some((t) => t.k === p.default_view)) redirect(`/projects/${id}?tab=${p.default_view}`);
@@ -81,6 +86,19 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
           <ul>{noteTree(notes).map((n) => <li key={n.id} className="border-b last:border-b-0"><Link href={`/notes/${n.id}`} style={{ paddingLeft: 16 + n.depth * 22 }} className="flex items-center gap-2 py-2.5 pr-4 text-[14px] hover:bg-raise/50">{n.icon ? <span aria-hidden>{n.icon}</span> : <Icon name="notes" size={15} className="text-mute" />}<span className="truncate">{n.title || "Untitled"}</span><span className="ml-auto text-xs text-dim">{n.updated_at.slice(0, 10)}</span></Link></li>)}
             {!notes.length && <li className="px-4 py-10 text-center text-sm text-mute">No notes in this project yet.</li>}</ul></Panel></div>
       )}
+      {tab === "bookmarks" && (() => {
+        const bq = (sp.bq ?? "").trim(), btag = (sp.btag ?? "").trim(), all = listBookmarks({ project: id }), items = bq || btag ? listBookmarks({ project: id, q: bq || undefined, tag: btag || undefined }) : all;
+        const tagN = new Map<string, number>(); for (const ts of tagsFor("bookmark", all.map((b) => b.id)).values()) for (const t of ts) tagN.set(t, (tagN.get(t) ?? 0) + 1);
+        const projects = db.prepare("SELECT id, name, color FROM projects WHERE archived=0 ORDER BY name").all() as { id: number; name: string; color: string }[];
+        return <div className="max-w-4xl">
+          <AddBookmark projectId={id} />
+          {all.length > 0 && <form className="mb-3"><input type="hidden" name="tab" value="bookmarks" /><input name="bq" defaultValue={bq} placeholder="Search this project's bookmarks…" aria-label="Search bookmarks" className="field" />{btag && <input type="hidden" name="btag" value={btag} />}</form>}
+          {tagN.size > 0 && <div className="mb-3 flex flex-wrap gap-1.5"><FilterChip href={href("bookmarks", bq ? `&bq=${encodeURIComponent(bq)}` : "")} active={!btag}>All</FilterChip>{[...tagN].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t, n]) => <FilterChip key={t} href={href("bookmarks", `&btag=${encodeURIComponent(t)}${bq ? `&bq=${encodeURIComponent(bq)}` : ""}`)} active={btag === t}>#{t}<span className="text-dim">{n}</span></FilterChip>)}</div>}
+          <Panel i={0}><ul>{items.map((b) => <BookmarkRow key={b.id} b={b} projects={projects} />)}
+            {!items.length && <li className="px-4 py-10 text-center text-sm text-mute">{bq || btag ? "No bookmarks match." : "No bookmarks in this project yet. Paste a link above."}</li>}</ul></Panel>
+          <Link href="/bookmarks" className="mt-2 inline-block text-xs text-mute hover:text-fg hover:underline">All bookmarks, and links not in a project yet</Link>
+        </div>;
+      })()}
       {tab === "goals" && (
         <div className="space-y-3">{goals.map((g) => { const pr = goalProgress(g).pct; return <Panel key={g.id} i={0} bodyClass="p-4"><div className="flex items-baseline justify-between gap-3"><Link href="/goals" className="font-semibold hover:underline">{g.title}</Link><span className="tabular-nums text-mute">{pr}%</span></div><div className="mt-2 h-1.5 overflow-hidden rounded-full bg-raise"><div className="h-full rounded-full bg-accent" style={{ width: `${pr}%` }} /></div></Panel>; })}
           <form action={addGoalAction} className="flex gap-2"><input type="hidden" name="project_id" value={id} /><input name="title" required placeholder="New goal for this project" aria-label="New goal" className="field" /><button className="btn">Add goal</button></form></div>

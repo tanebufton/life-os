@@ -169,10 +169,13 @@ function migrate(d: Database.Database) {
   // v13: bookmarks (saved links with a title, notes and tags), kept apart from tasks. Additive: a new table, nothing existing changes.
   d.exec("CREATE TABLE IF NOT EXISTS bookmarks (id INTEGER PRIMARY KEY, url TEXT NOT NULL UNIQUE, title TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT 'manual', created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))");
   for (const [n, ev] of [["i", "INSERT"], ["u", "UPDATE"], ["d", "DELETE"]]) d.exec(`CREATE TRIGGER IF NOT EXISTS rev_bookmarks_${n} AFTER ${ev} ON bookmarks BEGIN UPDATE data_rev SET rev = rev + 1 WHERE id = 1; END`);
+  // v14: a bookmark belongs to a project (NULL = not filed yet, e.g. shared from the phone). Additive: existing bookmarks stay unfiled.
+  if (!has("bookmarks", "project_id")) d.exec("ALTER TABLE bookmarks ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL");
+  d.exec("CREATE INDEX IF NOT EXISTS bookmarks_project ON bookmarks(project_id)");
 }
 
 /** Bump when the schema changes. Existing databases below this get an automatic safety copy before they are migrated. */
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 /**
  * Before upgrading an existing database to a newer schema, save a complete copy next to it (VACUUM INTO is safe while the app runs).
  * If this can't be written the upgrade stops rather than risk your data; set LIFEOS_SKIP_UPGRADE_BACKUP=1 to override. Keeps the newest 3.

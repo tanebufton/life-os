@@ -31,8 +31,8 @@ async function submit(as) {
     if (as === "bookmark") {
       // The page address is the bookmark itself, so it's left out of the notes; the title, notes and tags are kept.
       const notes = $("notes").value.split("\n").filter((l) => l.trim() !== page.url).join("\n").trim();
-      const r = await addBookmark({ url: page.url, title, notes, tags: $("tags").value.split(/[\s,]+/).filter(Boolean) });
-      $("msg").innerHTML = `${r.created ? "Bookmarked" : "Already bookmarked, updated"} ✓ <a href="#" id="seeit">Open</a>`; $("msg").className = "ok"; $("seeit").onclick = (e) => { e.preventDefault(); chrome.tabs.create({ url: `${clean(cfg.base)}/bookmarks` }); };
+      const r = await addBookmark({ url: page.url, title, notes, tags: $("tags").value.split(/[\s,]+/).filter(Boolean), ...($("project").value ? { project: $("project").value } : {}) });
+      $("msg").innerHTML = `${r.created ? "Bookmarked" : "Already bookmarked, updated"} ✓ <a href="#" id="seeit">Open</a>`; $("msg").className = "ok"; $("seeit").onclick = (e) => { e.preventDefault(); chrome.tabs.create({ url: r.bookmark?.project_id ? `${clean(cfg.base)}/projects/${r.bookmark.project_id}?tab=bookmarks` : `${clean(cfg.base)}/bookmarks?project=none` }); };
     }
     else if (as === "note") { await voice(`${title}\n\n${$("notes").value}`.trim(), "note", $("project").value ? { project: $("project").value } : {}); say($("msg"), "Saved as a note ✓", "ok"); }
     else {

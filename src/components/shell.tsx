@@ -102,7 +102,7 @@ export function Sidebar({ counts, projects, features, filters = [], favourites =
   const chev = (open: boolean) => <Icon name="chevDown" size={12} className={`text-dim transition ${open ? "" : "-rotate-90"}`} />;
   const projectNav = (pid: number) => {
     const tab = path === `/projects/${pid}` ? (sp.get("tab") ?? "overview") : "";
-    const items = [["overview", "Overview", "today", true], ["list", "List", "list", true], ["board", "Board", "board", features.board], ["table", "Table", "grid", true], ["notes", "Notes", "notes", features.notes], ["goals", "Goals", "goals", features.goals]] as const;
+    const items = [["overview", "Overview", "today", true], ["list", "List", "list", true], ["board", "Board", "board", features.board], ["table", "Table", "grid", true], ["notes", "Notes", "notes", features.notes], ["goals", "Goals", "goals", features.goals], ["bookmarks", "Bookmarks", "bookmark", features.bookmarks]] as const;
     return <div className="mb-1 ml-[15px] space-y-px border-l pl-2">{items.filter((i) => i[3]).map(([k, label, icon]) => <Link key={k} href={`/projects/${pid}?tab=${k}`} className={`${row} !min-h-[27px] text-[13px] ${tab === k || (k === "list" && tab === "tasks") ? "bg-raise font-medium" : "text-fg/75 hover:bg-raise/70"}`}><Icon name={icon} size={15} className={tab === k ? "text-accent" : "text-mute"} />{label}</Link>)}</div>;
   };
   const favSection = favourites.length > 0 ? (
