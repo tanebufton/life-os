@@ -38,6 +38,7 @@ On a phone it uses a bottom bar (which can hold a project of your choice), a sli
 - **Projects** with their own overview, list, board, table and notes. Group them into **areas**, give them an emoji, reorder them by dragging, pick the view they open to, and drag any task onto a project in the sidebar to move it.
 - **Boards** with custom columns (per project if you like), filters, sorting, bulk edit, drag between columns, tick to complete. **Automations**: for example, on the due date move the card to your Today column, at the top. Boards also **update live** across your tabs and devices.
 - **Notes**: Markdown, `[[links]]`, pages and sub-pages, backlinks, version history, and conflict protection if two devices edit at once.
+- **Bookmarks**: save links with notes and tags (title fetched from the page), search and filter them, from the app, the phone share sheet, the Chrome extension or Claude. Kept off your task list.
 - **Goals** with key results, **Templates** (a task plus its checklist in one click), **Tags** (rename, merge, recolour; they keep the capitals you type), **Favourites** pinned in the sidebar, **links** between any tasks, notes and goals.
 - Subtasks (editable in place), repeating tasks, saved searches with operators (`#tag @project due:week is:overdue no:date has:link`), manual ordering, trash with undo.
 
@@ -80,7 +81,7 @@ git pull && npm ci && npm run build && sudo systemctl restart lifeos lifeos-work
 
 ## Switch features on and off
 
-**Settings → Features.** Everything except Today, Inbox, My tasks and Settings can be turned off: Upcoming, Board, Plan & review, Insights, Planner, Templates, Voice, Goals, Notes, Focus, Calendar sync, Telegram, the AI assistant (off by default), Email import, Reminders and the REST API. A switched-off feature disappears from the sidebar, mobile nav, command palette, Today, the MCP tools, the REST API and the worker. Data is kept if you turn it back on.
+**Settings → Features.** Everything except Today, Inbox, My tasks and Settings can be turned off: Upcoming, Board, Plan & review, Insights, Planner, Templates, Voice, Bookmarks, Goals, Notes, Focus, Calendar sync, Telegram, the AI assistant (off by default), Email import, Reminders and the REST API. A switched-off feature disappears from the sidebar, mobile nav, command palette, Today, the MCP tools, the REST API and the worker. Data is kept if you turn it back on.
 
 Settings is organised into tabs: **General** (features, time and capacity, layout, theme), **Reminders**, **Connections** (extension, email, API, calendar, Telegram, AI) and **Data & backup** (backup, import, export, archived projects).
 

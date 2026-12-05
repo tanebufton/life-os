@@ -13,6 +13,7 @@ import { setSetting } from "./settings";
 import { completeTask, reopenTask } from "./tasks";
 import { createToken } from "./tokens";
 import { deleteAttachment } from "./attachments";
+import { deleteBookmark, enrichBookmark, saveBookmark, tasksToBookmarks, updateBookmark } from "./bookmarks";
 import { deleteField, moveField, saveField, setFieldValue, type FieldInput } from "./fields";
 import { deleteRule, runBoardAutomations, saveRule, type RuleInput } from "./automations";
 import { parsePrefs } from "./sidebar";
@@ -154,10 +155,10 @@ export async function setFieldValueAction(taskId: number, fieldId: number, value
 export async function setDoneAction(id: number, done: boolean): Promise<R> { return run(() => { const t = getTask(id); if (!t) throw new Error("Task not found"); if (done && !t.done_at) completeTask(id); else if (!done && t.done_at) reopenTask(id); }); }
 export async function moveTask(id: number, status: string): Promise<R> { return run(() => { if (!getTask(id)) throw new Error("Task not found"); setStatus(id, status); }); }
 
-/** The Chrome extension asks for a key of its own: write access to tasks and voice, valid for a year, revocable in Settings. Shown once, to the page the signed-in person is looking at. */
+/** The Chrome extension asks for a key of its own: write access to tasks, voice and bookmarks, valid for a year, revocable in Settings. Shown once, to the page the signed-in person is looking at. */
 export async function createExtensionToken(label: string): Promise<{ token: string }> {
   const name = `Chrome extension${label ? ` (${label.replace(/[^\w .-]/g, "").slice(0, 30)})` : ""} · ${new Date().toISOString().slice(0, 10)}`;
-  const token = createToken(name, { level: "write", areas: ["tasks", "voice"], days: 365 });
+  const token = createToken(name, { level: "write", areas: ["tasks", "voice", "bookmarks"], days: 365 });
   revalidatePath("/settings");
   return { token };
 }
@@ -176,5 +177,25 @@ export async function testPushAction(endpoint?: string): Promise<R> {
     revalidatePath("/settings");
     if (r.sent) return { ok: true, message: r.failed ? `Sent to ${r.sent}; ${r.failed} failed (${r.errors.join("; ")})` : `Sent to ${r.sent} device${r.sent === 1 ? "" : "s"}` };
     return { ok: false, error: r.errors.length ? `Not delivered: ${r.errors.join("; ")}` : "No devices have push turned on." };
+  } catch (e) { return { ok: false, error: (e as Error).message }; }
+}
+
+// ---------- bookmarks ----------
+/** Save a link. The page title is fetched when no title was typed (a few seconds at most; the bookmark is saved either way). */
+export async function saveBookmarkAction(input: { url: string; title?: string; notes?: string; tags?: string }): Promise<R & { id?: number }> {
+  try {
+    const r = saveBookmark({ url: input.url, title: input.title, notes: input.notes, tags: parseTags(input.tags ?? "") });
+    if (r.created) await enrichBookmark(r.id);
+    revalidatePath("/", "layout"); return { ok: true, id: r.id, message: r.created ? "Bookmark saved" : "You already had that link, so it was updated" };
+  } catch (e) { return { ok: false, error: (e as Error).message }; }
+}
+export async function updateBookmarkAction(id: number, p: { url: string; title: string; notes: string; tags: string }): Promise<R> { return run(() => { if (!updateBookmark(id, { ...p, tags: parseTags(p.tags) })) throw new Error("That bookmark no longer exists"); }); }
+export async function deleteBookmarkAction(id: number): Promise<R> { return run(() => { if (!deleteBookmark(id)) throw new Error("That bookmark was already deleted"); return "Bookmark deleted"; }); }
+/** Move the chosen link tasks to Bookmarks. The tasks go to Trash, so this can be undone from there for 30 days. */
+export async function moveLinkTasksAction(ids: number[]): Promise<R> {
+  try {
+    const made = tasksToBookmarks(ids.filter(Number.isInteger)), n = made.length;
+    void Promise.allSettled(made.map(enrichBookmark)); // titles for bare links arrive in the background
+    revalidatePath("/", "layout"); return { ok: true, message: `${n} task${n === 1 ? "" : "s"} moved to Bookmarks. They're in Trash if you need them back.` };
   } catch (e) { return { ok: false, error: (e as Error).message }; }
 }

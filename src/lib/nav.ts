@@ -9,6 +9,7 @@ export const NAV: NavPage[] = [
   { href: "/planner", label: "Planner", icon: "planner", key: "p", feature: "planner", group: "main", hidden: true },
   { href: "/focus", label: "Focus", icon: "focus", key: "f", feature: "focus", group: "life" },
   { href: "/notes", label: "Notes", icon: "notes", key: "o", feature: "notes", group: "life" },
+  { href: "/bookmarks", label: "Bookmarks", icon: "bookmark", key: "m", feature: "bookmarks", group: "life" },
   { href: "/goals", label: "Goals", icon: "goals", key: "a", feature: "goals", group: "life" },
   { href: "/templates", label: "Templates", icon: "templates", key: "k", feature: "templates", group: "explore" },
   { href: "/matrix", label: "Priority matrix", icon: "matrix", key: "q", feature: "board", group: "explore", hidden: true },

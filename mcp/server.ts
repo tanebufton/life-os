@@ -25,6 +25,7 @@ import { createGoal, goalProgress, listGoals, setKeyResult, keyResults } from ".
 import { listTemplates, useTemplate } from "../src/lib/templates";
 import { listMemos, saveMemo } from "../src/lib/voice";
 import { nextBest } from "../src/lib/misc";
+import { enrichBookmark, getBookmark, listBookmarks, saveBookmark } from "../src/lib/bookmarks";
 import { setProcessActor } from "../src/lib/activity";
 import { authBlocked, authFailed } from "../src/lib/ratelimit";
 import { hasCustomColumns, listStatuses } from "../src/lib/statuses";
@@ -105,6 +106,12 @@ function buildServer() {
     tool("search_notes", { description: "Search notes by title/body text, or list recent ones.", inputSchema: { query: z.string().optional(), limit: z.number().int().min(1).max(50).optional() } }, safe(({ query, limit }: any) => listNotes({ q: query, limit: limit ?? 20 }).map((n) => ({ id: n.id, title: n.title, updated: n.updated_at, preview: n.body.slice(0, 200) }))));
     tool("get_note", { description: "Read one note in full.", inputSchema: { id: z.number().int() } }, safe(({ id }: any) => getNote(id) ?? (() => { throw new Error("No such note"); })()));
     tool("append_to_note", { description: "Append text to the end of a note.", inputSchema: { id: z.number().int(), text: z.string().min(1) } }, safe(({ id, text }: any) => { const n = getNote(id); if (!n) throw new Error("No such note"); updateNote(id, { body: (n.body ? n.body + "\n\n" : "") + text }); return "ok"; }));
+  }
+  if (isOn("bookmarks")) {
+    tool("add_bookmark", { description: "Save a link to Bookmarks (not a task). The page title is fetched when none is given. Saving a link that is already there adds the notes/tags to it instead of duplicating.", inputSchema: { url: z.string().min(1), title: z.string().optional(), notes: z.string().optional(), tags: z.array(z.string()).optional() } },
+      safe(async ({ url, title, notes, tags }: any) => { const r = saveBookmark({ url, title, notes, tags, source: "mcp" }); if (r.created) await enrichBookmark(r.id); return { ...getBookmark(r.id), created: r.created }; }));
+    tool("search_bookmarks", { description: "Search bookmarks by words in the title, link or notes, and/or by tag. With no arguments lists the newest.", inputSchema: { query: z.string().optional(), tag: z.string().optional(), limit: z.number().int().min(1).max(200).optional() } },
+      safe(({ query, tag, limit }: any) => listBookmarks({ q: query, tag, limit: limit ?? 25 })));
   }
   if (isOn("goals")) {
     tool("list_goals", { description: "Active goals with progress and key results.", inputSchema: {} }, safe(() => listGoals().map((g) => ({ id: g.id, title: g.title, area: g.area, target_date: g.target_date, progress_pct: goalProgress(g).pct, key_results: keyResults(g.id) }))));
