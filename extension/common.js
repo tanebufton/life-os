@@ -18,10 +18,12 @@ async function api(path, { method = "GET", body } = {}) {
   if (!ct.includes("json")) { const e = new Error("LifeOS wants you to sign in again. Open LifeOS in a tab, sign in, then retry."); e.signin = true; throw e; } // a Cloudflare login page came back instead of data
   const j = await r.json().catch(() => ({}));
   if (r.status === 401) { const e = new Error("LifeOS no longer accepts this extension's key. Open settings and press Connect again."); e.reconnect = true; throw e; }
+  if (r.status === 403 && /bookmarks/.test(j.error || "")) throw new Error("This extension's key was made before Bookmarks existed. Open settings and press Connect again to allow it.");
   if (!r.ok) throw new Error(j.error || `LifeOS answered ${r.status}`);
   return j;
 }
 const addTask = (fields) => api("/api/v1/tasks", { method: "POST", body: fields });
+const addBookmark = (fields) => api("/api/v1/bookmarks", { method: "POST", body: fields });
 const voice = (text, as, extra = {}) => api("/api/v1/voice", { method: "POST", body: { text, as, source: "chrome", ...extra } });
 const dueFor = (when) => { if (!when) return undefined; const d = new Date(); if (when === "tomorrow") d.setDate(d.getDate() + 1); else if (when === "week") d.setDate(d.getDate() + 7); else if (/^\d{4}-\d{2}-\d{2}$/.test(when)) return when; const p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 const clip = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);

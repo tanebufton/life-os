@@ -26,9 +26,15 @@ async function initPage() {
 }
 async function submit(as) {
   const title = $("title").value.trim(); if (!title) return say($("msg"), "Give it a title.", "err");
-  const btns = [$("add"), $("addnote")]; btns.forEach((b) => (b.disabled = true)); say($("msg"), "Adding…");
+  const btns = [$("add"), $("addbm"), $("addnote")]; btns.forEach((b) => (b.disabled = true)); say($("msg"), "Adding…");
   try {
-    if (as === "note") { await voice(`${title}\n\n${$("notes").value}`.trim(), "note", $("project").value ? { project: $("project").value } : {}); say($("msg"), "Saved as a note ✓", "ok"); }
+    if (as === "bookmark") {
+      // The page address is the bookmark itself, so it's left out of the notes; the title, notes and tags are kept.
+      const notes = $("notes").value.split("\n").filter((l) => l.trim() !== page.url).join("\n").trim();
+      const r = await addBookmark({ url: page.url, title, notes, tags: $("tags").value.split(/[\s,]+/).filter(Boolean) });
+      $("msg").innerHTML = `${r.created ? "Bookmarked" : "Already bookmarked, updated"} ✓ <a href="#" id="seeit">Open</a>`; $("msg").className = "ok"; $("seeit").onclick = (e) => { e.preventDefault(); chrome.tabs.create({ url: `${clean(cfg.base)}/bookmarks` }); };
+    }
+    else if (as === "note") { await voice(`${title}\n\n${$("notes").value}`.trim(), "note", $("project").value ? { project: $("project").value } : {}); say($("msg"), "Saved as a note ✓", "ok"); }
     else {
       const f = { title, notes: $("notes").value, tags: $("tags").value.split(/[\s,]+/).filter(Boolean), priority: $("high").checked ? 1 : 0 }; const due = dueFor(when); if (due) f.due = due; if ($("project").value) f.project = $("project").value;
       try { const r = await addTask(f); const id = r.task?.id; $("msg").innerHTML = `Added ✓ ${id ? `<a href="#" id="seeit">Open</a>` : ""}`; $("msg").className = "ok"; if (id) $("seeit").onclick = (e) => { e.preventDefault(); chrome.tabs.create({ url: `${clean(cfg.base)}/tasks/${id}` }); }; }
@@ -37,7 +43,7 @@ async function submit(as) {
     chrome.runtime.sendMessage({ type: "refresh-badge" }); setTimeout(() => window.close(), 1400);
   } catch (e) { say($("msg"), e.message, "err"); btns.forEach((b) => (b.disabled = false)); }
 }
-$("add").onclick = () => submit("task"); $("addnote").onclick = () => submit("note");
+$("add").onclick = () => submit("task"); $("addbm").onclick = () => submit("bookmark"); $("addnote").onclick = () => submit("note");
 for (const id of ["title", "tags"]) $(id).addEventListener("keydown", (e) => { if (e.key === "Enter") submit("task"); });
 $("notes").addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") submit("task"); });
 

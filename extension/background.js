@@ -24,9 +24,17 @@ function menus() {
     chrome.contextMenus.create({ id: "page", title: "Add this page to LifeOS", contexts: ["page"] });
     chrome.contextMenus.create({ id: "selection", title: "Add selection to LifeOS", contexts: ["selection"] });
     chrome.contextMenus.create({ id: "link", title: "Add link to LifeOS", contexts: ["link"] });
+    chrome.contextMenus.create({ id: "bm-page", title: "Bookmark this page in LifeOS", contexts: ["page"] });
+    chrome.contextMenus.create({ id: "bm-link", title: "Bookmark link in LifeOS", contexts: ["link"] });
   });
 }
+async function bookmarkAndTell(url, title) {
+  try { const r = await addBookmark({ url, title }); flash("✓", "#1f845a", r.created ? "Bookmarked in LifeOS" : "Already bookmarked in LifeOS"); }
+  catch (e) { flash("!", "#d44c47", e.message); }
+}
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId === "bm-page") return bookmarkAndTell(tab?.url || "", tab?.title || "");
+  if (info.menuItemId === "bm-link") return bookmarkAndTell(info.linkUrl, info.selectionText || "");
   if (info.menuItemId === "link") return addAndTell(await clipFields({ title: info.selectionText || info.linkUrl, url: info.linkUrl }));
   const f = await pageFields(tab, info.menuItemId === "selection" ? info.selectionText : "");
   if (info.menuItemId === "selection" && info.selectionText) f.title = clip(info.selectionText.replace(/\s+/g, " ").trim(), 120);

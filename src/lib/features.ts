@@ -11,6 +11,7 @@ export const FEATURES = [
   { key: "voice", label: "Voice memos", desc: "Speak a thought; it becomes a memo, task or note. Works with the Chrome extension.", group: "Tools" },
   { key: "goals", label: "Goals", desc: "Goals by life area, tied to projects and key results.", group: "Tools" },
   { key: "notes", label: "Notes", desc: "Markdown notes with [[links]] and backlinks.", group: "Tools" },
+  { key: "bookmarks", label: "Bookmarks", desc: "Save links with notes and tags, from the app, your phone's share sheet or the Chrome extension.", group: "Tools" },
   { key: "focus", label: "Focus & timers", desc: "Pomodoro, timers and focus history.", group: "Tools" },
   { key: "email", label: "Email import", desc: "Turn forwarded or flagged emails into tasks.", group: "Integrations" },
   { key: "reminders", label: "Reminders & push", desc: "Due-time reminders and a morning brief via ntfy or a webhook.", group: "Integrations" },

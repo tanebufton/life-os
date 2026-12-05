@@ -10,7 +10,7 @@ import { searchTasks } from "@/lib/tasks";
 
 export const dynamic = "force-dynamic";
 const OPS = [["#tag", "has the tag"], ["@project", "in a project"], ["due:today", "today, tomorrow, week, overdue, none, or a date"], ["is:done", "done, any, doing, recurring, overdue"], ["!high", "high priority (!low too)"], ["no:date", "no date, project or tag"], ["has:subtasks", "notes, link, time, estimate"], ["source:email", "api, share, manual"]];
-const ICON: Record<string, string> = { note: "notes", goal: "goals", memo: "mic", project: "list" };
+const ICON: Record<string, string> = { note: "notes", goal: "goals", memo: "mic", project: "list", bookmark: "bookmark" };
 /** Wrap matches in <mark>. Text is escaped first, so search words can't inject markup. */
 function Marked({ text, terms }: { text: string; terms: string[] }) {
   const parts = text.split(new RegExp(`(${terms.filter(Boolean).map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "ig"));
