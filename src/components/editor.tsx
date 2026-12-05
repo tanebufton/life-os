@@ -47,7 +47,8 @@ export function TaskEditor({ task, projects, focus, columns, head, children, tod
   const flush = async () => {
     const p = pending.current; pending.current = {}; if (!Object.keys(p).length) return;
     Object.assign(unsaved.current, p); setState("saving");
-    const g = await guarded(dkey, unsaved.current, () => patchTask(task.id, { ...unsaved.current }), () => { unsaved.current = {}; setState("saved"); });
+    const w = window as Window & { __saving?: number }; w.__saving = (w.__saving ?? 0) + 1; // the board's pop-up waits for this before it lets the page go
+    const g = await guarded(dkey, unsaved.current, () => patchTask(task.id, { ...unsaved.current }), () => { unsaved.current = {}; setState("saved"); }).finally(() => { w.__saving = Math.max(0, (w.__saving ?? 1) - 1); });
     if (g.saved) { unsaved.current = {}; setState("saved"); }
     else if (g.reason && g.reason !== "error") setState("Not saved yet. Kept safely in this browser");
     else setState((g.result as { error?: string } | undefined)?.error ?? "Couldn't save. Try again");
