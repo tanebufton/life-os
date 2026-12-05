@@ -44,19 +44,33 @@ export function Board({ columns, cards, today, projectId = null, hiddenNote, too
     const col = items.filter((c) => c.status === status && c.id !== id).map((c) => c.id), at = before ? col.indexOf(before) : -1; col.splice(at < 0 ? col.length : at, 0, id);
     const r = await moveCardAction(id, status, col); if (!r.ok) toast(r.error);
   });
-  // The whole card opens the task (not just the title). Buttons and links inside keep their own behaviour; a drag never counts as a click.
-  const [lightbox, setLightbox] = useState<number | null>(null), [tools, setTools] = useState(false);
+  // Pop-ups on screen: the open one, plus any just closed that are still finishing their saves out of sight. A quick click on the next card neither waits for them nor cuts them off.
+  const [boxes, setBoxes] = useState<{ key: number; id: number; live: boolean }[]>([]), [tools, setTools] = useState(false);
+  const boxesRef = useRef(boxes); boxesRef.current = boxes;
+  const seq = useRef(0), queued = useRef<number | null>(null), staleBoard = useRef(false);
   const phone = () => window.matchMedia("(max-width: 767px)").matches; // on a phone the pop-up would fill the screen anyway: go to the task page, and Back returns here
-  const show = (id: number) => { if (phone()) router.push(`/tasks/${id}`); else setLightbox(id); };
+  /** Open a card's pop-up now if nothing is in the way, else as soon as it is: while the last one still has its history entry (a new entry pushed then would be the one stepped back), or is still saving this same task. */
+  const tryOpen = () => {
+    const id = queued.current, now = boxesRef.current; if (id === null || now.some((b) => b.live || b.id === id)) return;
+    queued.current = null; const next = [...now, { key: ++seq.current, id, live: true }]; boxesRef.current = next; setBoxes(next);
+  };
+  const show = (id: number) => { if (phone()) router.push(`/tasks/${id}`); else { queued.current = id; tryOpen(); } };
+  // The whole card opens the task (not just the title). Buttons and links inside keep their own behaviour; a drag never counts as a click.
   const open = (e: React.MouseEvent | React.KeyboardEvent, id: number) => { if ((e.target as HTMLElement).closest("button, a, input")) return; if (selecting) { toggle(id); return; } show(id); };
-  const closeLightbox = (changed = true) => { setLightbox(null); if (changed) router.refresh(); };
+  const hidden = (key: number) => { const next = boxesRef.current.map((b) => (b.key === key ? { ...b, live: false } : b)); boxesRef.current = next; setBoxes(next); tryOpen(); };
+  /** A pop-up has finished saving. Reload the board if it changed something, but not under another open pop-up: closing that one steps back in history, and Next.js would put the old board back. */
+  const closed = (key: number, changed: boolean) => {
+    const next = boxesRef.current.filter((b) => b.key !== key); boxesRef.current = next; setBoxes(next);
+    if (changed || staleBoard.current) { if (next.some((b) => b.live)) staleBoard.current = true; else { staleBoard.current = false; router.refresh(); } }
+    tryOpen();
+  };
   /** Tick a card: it moves to the first Done column; ticking a finished one puts it back in the first To do column. */
   const complete = (c: Card) => { const toDone = kindOf(c.status) !== "done", dest = columns.find((x) => x.kind === (toDone ? "done" : "todo")) ?? columns[0]; if (!dest) return; move(c.id, dest.key); toast(c.repeat && toDone ? `Done. Next one is back in ${columns[0].name}` : toDone ? "Done" : "Reopened", { description: c.title, ...(c.repeat ? {} : { action: { label: "Undo", onClick: () => move(c.id, c.status) } }) }); };
   const remove = (c: Card) => start(async () => { const r = await deleteTaskInline(c.id); if (r) toast(`Deleted “${r.title}”`, { action: { label: "Undo", onClick: () => void restoreTaskAction(c.id).then(() => router.refresh()) } }); else toast("Couldn't delete that"); router.refresh(); });
 
   return (
     <>
-    {lightbox !== null && <TaskLightbox id={lightbox} onClose={closeLightbox} />}
+    {boxes.map((b) => <TaskLightbox key={b.key} id={b.id} onHidden={() => hidden(b.key)} onClose={(changed) => closed(b.key, changed)} />)}
     <div role="tablist" aria-label="Columns" className="sticky top-12 z-10 -mx-4 mb-2 flex gap-1.5 overflow-x-auto bg-bg/95 px-4 py-1.5 backdrop-blur md:hidden">{columns.map((c) => <button key={c.key} role="tab" aria-selected={shownCol === c.key} onClick={() => goTo(columns.findIndex((x) => x.key === c.key))} className={`shrink-0 rounded-full border px-3 py-1.5 text-[13px] ${shownCol === c.key ? "border-accent/50 bg-accent/10 font-medium text-accent" : "text-mute"}`}>{c.name} <span className="text-dim">{shown.filter((x) => x.status === c.key).length}</span></button>)}</div>
     <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
       <button type="button" aria-expanded={tools} onClick={() => setTools((v) => !v)} className={`btn !h-8 text-xs md:hidden ${tools ? "!border-accent/40 !bg-accent/10 !text-accent" : ""}`}><Icon name="search" size={13} />Filters</button>
