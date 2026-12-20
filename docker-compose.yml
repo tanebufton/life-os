@@ -1,4 +1,6 @@
 # docker compose up -d --build         (add --profile mcp to also run the MCP server)
+# Nothing here publishes a port on the host: the only way in is the Cloudflare tunnel (cloudflared reaches web and mcp over Docker's
+# own network). To also reach them from the host's loopback (e.g. for `tailscale serve`), add docker-compose.localhost.yml (see docs/DEPLOY.md).
 x-app: &app
   image: ${LIFEOS_IMAGE:-life-os:local}
   restart: unless-stopped
@@ -8,22 +10,24 @@ x-app: &app
     TZ: ${TZ:-Pacific/Auckland}
   volumes:
     - lifeos-data:/data
+  # The app runs as the unprivileged `node` user and needs no Linux capabilities, so it gets none and can never gain any.
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
 
 services:
   web:
     <<: *app
     build: { context: ., args: { GIT_COMMIT: "${GIT_COMMIT:-unknown}" } }   # built once, here. worker and mcp reuse the same image (they start after web is healthy)
-    expose: ["3000"]
-    ports: ["127.0.0.1:3000:3000"] # loopback only, so `tailscale serve` on the host can reach it (see docs/DEPLOY.md). Not exposed to the network.
+    expose: ["3000"] # reachable by cloudflared on Docker's network only; not published on the host
 
-  # Reminders, scheduled backups, calendar sync, subscription auto-logging, email polling.
+  # Reminders, scheduled backups, calendar sync, subscription auto-logging, email polling. Outbound only.
   worker:
     <<: *app
     command: ["node_modules/.bin/tsx", "scripts/worker.ts"]
     healthcheck: { disable: true }
     depends_on: { web: { condition: service_healthy } }
 
-  # Optional: for Claude and other MCP clients. Published on the host's loopback only; put Tailscale in front (tailscale serve).
+  # Optional: for Claude and other MCP clients. Reach it through the tunnel (a second public hostname -> http://mcp:3737, see docs/DEPLOY.md).
   mcp:
     <<: *app
     profiles: ["mcp"]
@@ -32,7 +36,7 @@ services:
       LIFEOS_DB: /data/lifeos.db
       LIFEOS_MCP_HOST: 0.0.0.0
       LIFEOS_MCP_PORT: "3737"
-    ports: ["127.0.0.1:3737:3737"]
+    expose: ["3737"]
     healthcheck: { disable: true }
 
   # Outbound-only tunnel to Cloudflare, so no ports are opened. Public hostname -> http://web:3000 is set in the Cloudflare dashboard.
@@ -41,7 +45,9 @@ services:
     restart: unless-stopped
     command: tunnel --no-autoupdate run
     environment:
-      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN in .env}
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-} # set it in .env (cloudflared refuses to run without it). Not needed with docker-compose.localhost.yml
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     depends_on: { web: { condition: service_healthy } }
 
 volumes:

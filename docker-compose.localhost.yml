@@ -1,0 +1,13 @@
+# Optional: publishes web and mcp on the host's loopback (127.0.0.1) only, never the network. Use it when the cloudflared that serves
+# LifeOS runs on the host itself (e.g. one shared tunnel for all your apps, with the hostname pointing at http://localhost:3000),
+# or for `tailscale serve`. With LIFEOS_TUNNEL_ONLY=1 the app still refuses anything here that lacks a Cloudflare Access token.
+# Turn it on by adding this line to .env (docker compose and ./update.sh both read it):
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.localhost.yml
+services:
+  web:
+    ports: ["127.0.0.1:3000:3000"]
+  mcp:
+    ports: ["127.0.0.1:3737:3737"]
+  # The host's own cloudflared serves LifeOS, so the bundled one is not started (two connectors would also split the tunnel's traffic).
+  cloudflared:
+    profiles: ["bundled-tunnel"]
