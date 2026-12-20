@@ -1,6 +1,6 @@
 # docker compose up -d --build         (add --profile mcp to also run the MCP server)
 # Nothing here publishes a port on the host: the only way in is the Cloudflare tunnel (cloudflared reaches web and mcp over Docker's
-# own network). To also reach them from the host's loopback (e.g. for `tailscale serve`), add docker-compose.tailscale.yml (see docs/DEPLOY.md).
+# own network). To also reach them from the host's loopback (e.g. for `tailscale serve`), add docker-compose.localhost.yml (see docs/DEPLOY.md).
 x-app: &app
   image: ${LIFEOS_IMAGE:-life-os:local}
   restart: unless-stopped
@@ -45,7 +45,7 @@ services:
     restart: unless-stopped
     command: tunnel --no-autoupdate run
     environment:
-      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN in .env}
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-} # set it in .env (cloudflared refuses to run without it). Not needed with docker-compose.localhost.yml
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     depends_on: { web: { condition: service_healthy } }

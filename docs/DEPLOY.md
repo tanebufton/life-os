@@ -71,7 +71,9 @@ This makes Cloudflare the **only** way in. Nothing on the server listens on a pu
 
 There are five layers; each one alone would stop a stray request, together they mean one mistake can't open it.
 
-**1. No ports on the host.** `docker-compose.yml` publishes nothing: `cloudflared` reaches `web` (and `mcp`) over Docker's own network. Check with `docker compose ps` (the PORTS column shows only `3000/tcp`, no `0.0.0.0:` or `127.0.0.1:`) and `sudo ss -tlnp` (nothing on 3000 or 3737). If you used `tailscale serve` for LifeOS before, turn it off: `sudo tailscale serve reset`, and don't add `docker-compose.tailscale.yml`.
+**1. No ports on the host.** `docker-compose.yml` publishes nothing: `cloudflared` reaches `web` (and `mcp`) over Docker's own network. Check with `docker compose ps` (the PORTS column shows only `3000/tcp`, no `0.0.0.0:` or `127.0.0.1:`) and `sudo ss -tlnp` (nothing on 3000 or 3737). If you used `tailscale serve` for LifeOS before, turn it off: `sudo tailscale serve reset`.
+
+*Shared tunnel on the host?* If one cloudflared on the host (not the one in this compose file) serves all your apps and LifeOS's hostname points at `http://localhost:3000`, add `COMPOSE_FILE=docker-compose.yml:docker-compose.localhost.yml` to `.env`. That publishes the ports on 127.0.0.1 only, and layer 2 still refuses anything there without an Access token. It also stops starting the bundled `cloudflared` (so `CLOUDFLARE_TUNNEL_TOKEN` isn't needed), as two connectors would split the tunnel's traffic.
 
 **2. The app checks Cloudflare's signature on every request.** In `.env`:
 ```bash
@@ -117,7 +119,7 @@ sudo ufw enable && sudo ufw status verbose
 **Check it.** From a machine on your tailnet: `curl -sS -m 5 http://<server>:3000/` should fail to connect. From anywhere: `curl -sS -o /dev/null -w '%{http_code}\n' https://life.example.com/api/v1/tasks` should be a redirect to the Access login (302) or 403, never 200 or 401. On the server: `docker compose exec web node -e "fetch('http://127.0.0.1:3000/api/v1/tasks').then(r=>console.log(r.status))"` prints `403`.
 
 ## Tailscale for the API, extension and MCP
-Not with *Lock it to the tunnel* above: use this only if you'd rather reach the API and MCP over your tailnet. Publish the ports on the host's loopback by adding `COMPOSE_FILE=docker-compose.yml:docker-compose.tailscale.yml` to `.env`, run `./update.sh`, install Tailscale on the host, then:
+Not with *Lock it to the tunnel* above: use this only if you'd rather reach the API and MCP over your tailnet. Publish the ports on the host's loopback by adding `COMPOSE_FILE=docker-compose.yml:docker-compose.localhost.yml` to `.env`, run `./update.sh`, install Tailscale on the host, then:
 ```bash
 tailscale serve --bg --https=443 http://127.0.0.1:3000      # the app, on your tailnet only
 ```
