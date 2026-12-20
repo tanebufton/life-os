@@ -28,6 +28,7 @@ import { nextBest } from "../src/lib/misc";
 import { enrichBookmark, getBookmark, listBookmarks, projectFor, saveBookmark } from "../src/lib/bookmarks";
 import { setProcessActor } from "../src/lib/activity";
 import { authBlocked, authFailed } from "../src/lib/ratelimit";
+import { checkAccess } from "../src/lib/access";
 import { hasCustomColumns, listStatuses } from "../src/lib/statuses";
 import { today } from "../src/lib/time";
 
@@ -136,6 +137,8 @@ const host = process.env.LIFEOS_MCP_HOST ?? "127.0.0.1", port = Number(process.e
 
 setProcessActor("mcp");
 const loopback = ["127.0.0.1", "::1", "localhost"].includes(host);
+const tunnelOnly = process.env.LIFEOS_TUNNEL_ONLY === "1";
+if (tunnelOnly && !token) { console.error("Refusing to start: LIFEOS_TUNNEL_ONLY=1 needs LIFEOS_MCP_TOKEN as well (openssl rand -hex 24)."); process.exit(1); }
 // Fail closed: without a token the MCP server (which can read and change everything) may only listen on loopback.
 if (!token && !loopback) { console.error(`Refusing to start: LIFEOS_MCP_HOST=${host} is not loopback and LIFEOS_MCP_TOKEN is not set. Set a token (openssl rand -hex 24).`); process.exit(1); }
 http.createServer(async (req, res) => {
@@ -143,6 +146,11 @@ http.createServer(async (req, res) => {
   const ip = req.socket.remoteAddress ?? "unknown", blocked = authBlocked(ip);
   if (blocked.blocked) { res.writeHead(429, { "Retry-After": String(blocked.retryAfter) }).end("too many attempts"); return; }
   if (token && !eq(req.headers.authorization ?? "", `Bearer ${token}`)) { authFailed(ip); res.writeHead(401).end("unauthorized"); return; }
+  // LIFEOS_TUNNEL_ONLY=1: also require a valid Cloudflare Access token (a service token listed in LIFEOS_CF_SERVICE_TOKEN_IDS), so MCP answers only what came through the tunnel.
+  if (tunnelOnly) {
+    const jwt = req.headers["cf-access-jwt-assertion"];
+    if (!(await checkAccess({ pathname: "/mcp", jwt: Array.isArray(jwt) ? jwt[0] : jwt })).ok) { authFailed(ip); res.writeHead(403).end("forbidden"); return; }
+  }
   if (req.method !== "POST") { res.writeHead(405, { Allow: "POST" }).end(); return; }
   const chunks: Buffer[] = []; let size = 0;
   for await (const c of req) { size += (c as Buffer).length; if (size > 1_000_000) { res.writeHead(413).end(); return; } chunks.push(c as Buffer); }
@@ -153,4 +161,4 @@ http.createServer(async (req, res) => {
   res.on("close", () => { void transport.close(); void server.close(); });
   await server.connect(transport);
   await transport.handleRequest(req, res, body);
-}).listen(port, host, () => console.log(`lifeos mcp on ${host}:${port}/mcp${token ? " (token required)" : " (NO TOKEN — set LIFEOS_MCP_TOKEN)"}`));
+}).listen(port, host, () => console.log(`lifeos mcp on ${host}:${port}/mcp${token ? " (token required)" : " (NO TOKEN — set LIFEOS_MCP_TOKEN)"}${tunnelOnly ? ", Cloudflare Access required" : ""}`));

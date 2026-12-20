@@ -66,8 +66,58 @@ docker compose --profile mcp up -d    # optional: the MCP server
 ```
 Open your hostname, sign in through Access, then **Settings**: switch off features you don't want, set your timezone, and set up **Backup to Cloudflare R2** (press *Back up now & verify*). The worker runs the schedule.
 
+## Lock it to the tunnel (recommended)
+This makes Cloudflare the **only** way in. Nothing on the server listens on a public, LAN or tailnet address, and the app itself refuses any request that didn't come through Cloudflare Access, so even someone already on your network, your tailnet or the server gets a 403.
+
+There are five layers; each one alone would stop a stray request, together they mean one mistake can't open it.
+
+**1. No ports on the host.** `docker-compose.yml` publishes nothing: `cloudflared` reaches `web` (and `mcp`) over Docker's own network. Check with `docker compose ps` (the PORTS column shows only `3000/tcp`, no `0.0.0.0:` or `127.0.0.1:`) and `sudo ss -tlnp` (nothing on 3000 or 3737). If you used `tailscale serve` for LifeOS before, turn it off: `sudo tailscale serve reset`, and don't add `docker-compose.tailscale.yml`.
+
+**2. The app checks Cloudflare's signature on every request.** In `.env`:
+```bash
+LIFEOS_CF_TEAM_DOMAIN=<team>            # as in step 3
+LIFEOS_CF_AUD=<Application Audience tag>
+LIFEOS_ADMIN_EMAIL=<your email>
+LIFEOS_TUNNEL_ONLY=1
+LIFEOS_CF_SERVICE_TOKEN_IDS=<client id>.access   # see 4; comma separated if several
+LIFEOS_MCP_TOKEN=<openssl rand -hex 24>          # if you run MCP
+```
+With `LIFEOS_TUNNEL_ONLY=1` every path, `/api/v1`, `/api/inbound`, `/api/ical` and `/api/telegram` included, needs a valid, signed Cloudflare Access token for your application (on top of the API token or secret those paths already need). Only `/api/health` is exempt, for Docker's health check; it says nothing but "ok". Missing Access settings refuse everything rather than leaving the app open. The MCP server checks the same token, and won't start without `LIFEOS_MCP_TOKEN`.
+
+**3. cloudflared checks it too.** Zero Trust → Networks → Tunnels → your tunnel → **Public hostname** → edit → *Additional application settings* → **Access** → turn on **Protect with Access** (enforce Access JWT validation), with your team name and the same AUD tag. Now the tunnel itself drops anything without a valid Access token before it reaches LifeOS.
+
+**4. Cloudflare Access covers everything, with no Bypass.** One self-hosted Access application for the LifeOS hostname (and the MCP hostname, below), with:
+- an **Allow** policy for your email only, and
+- a **Service Auth** policy for a service token (Access → Service credentials → **Service tokens** → Create; copy the Client ID and Secret, and put the Client ID in `LIFEOS_CF_SERVICE_TOKEN_IDS`).
+- **No Bypass policies** on any path.
+
+A service token reaches only the API and MCP, never the web pages, and only if its Client ID is listed.
+
+**Your tools, through the tunnel:**
+- **Chrome extension:** use `https://life.example.com` as the address, and in its options fill in the *Cloudflare Access service token* (Client ID and Secret).
+- **Scripts, iOS Shortcuts:** send `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers with each request, plus `Authorization: Bearer <API token>` as before.
+- **Claude / MCP:** add a second public hostname on the tunnel, e.g. `lifeos-mcp.example.com` → `http://mcp:3737`, covered by the same Access application (add it to the application's hostnames, so the AUD tag is the same), with *Protect with Access* on. Then:
+  ```bash
+  claude mcp add --transport http lifeos https://lifeos-mcp.example.com/mcp \
+    --header "Authorization: Bearer <LIFEOS_MCP_TOKEN>" \
+    --header "CF-Access-Client-Id: <client id>" --header "CF-Access-Client-Secret: <secret>"
+  ```
+- **Telegram:** polling mode (the default) works; webhook mode can't.
+- **Email to tasks:** IMAP works; the inbound webhook can't.
+- **Calendar feed (`/api/ical`):** Google Calendar and phone calendar apps can't sign in to Access, so the feed only works from tools that can send the service-token headers.
+
+**5. The server's firewall.** Nothing needs to come in (the tunnel is outbound only), so refuse all inbound traffic and keep SSH on Tailscale:
+```bash
+sudo ufw default deny incoming && sudo ufw default allow outgoing
+sudo ufw allow in on tailscale0 to any port 22 proto tcp
+sudo ufw enable && sudo ufw status verbose
+```
+(Docker's published ports skip ufw, which is one more reason layer 1 publishes none.) In your VPS provider's panel, a cloud firewall with no inbound rules does the same one level up.
+
+**Check it.** From a machine on your tailnet: `curl -sS -m 5 http://<server>:3000/` should fail to connect. From anywhere: `curl -sS -o /dev/null -w '%{http_code}\n' https://life.example.com/api/v1/tasks` should be a redirect to the Access login (302) or 403, never 200 or 401. On the server: `docker compose exec web node -e "fetch('http://127.0.0.1:3000/api/v1/tasks').then(r=>console.log(r.status))"` prints `403`.
+
 ## Tailscale for the API, extension and MCP
-Install Tailscale on the host, then:
+Not with *Lock it to the tunnel* above: use this only if you'd rather reach the API and MCP over your tailnet. Publish the ports on the host's loopback by adding `COMPOSE_FILE=docker-compose.yml:docker-compose.tailscale.yml` to `.env`, run `./update.sh`, install Tailscale on the host, then:
 ```bash
 tailscale serve --bg --https=443 http://127.0.0.1:3000      # the app, on your tailnet only
 ```
@@ -75,7 +125,7 @@ Use `https://<machine>.<tailnet>.ts.net` as the address in the Chrome extension 
 Don't skip Cloudflare Access and rely on the tailnet alone for the UI unless you trust every device on it: without `LIFEOS_CF_*` the UI has no login of its own.
 
 ## MCP (Claude and other bots) over Tailscale
-Set `LIFEOS_MCP_TOKEN` (`openssl rand -hex 24`), start the `mcp` profile, then on the host:
+With *Lock it to the tunnel*, use the MCP steps there instead. Otherwise set `LIFEOS_MCP_TOKEN` (`openssl rand -hex 24`), start the `mcp` profile, then on the host:
 ```bash
 tailscale serve --bg --https=8443 http://127.0.0.1:3737
 claude mcp add --transport http lifeos https://<machine>.<tailnet>.ts.net:8443/mcp --header "Authorization: Bearer <token>"
@@ -106,7 +156,8 @@ Local copy any time: `docker compose exec web node -e "require('better-sqlite3')
 ## Troubleshooting
 - **403 Forbidden on every page:** the Access token isn't being verified. Check `LIFEOS_CF_TEAM_DOMAIN` (just the team name or the full `team.cloudflareaccess.com`) and `LIFEOS_CF_AUD`, and that the hostname is protected by that Access application.
 - **"Invalid Server Actions request" / saves failing:** `LIFEOS_BASE_URL` must match the public hostname exactly.
-- **Chrome extension can't reach it:** use the Tailscale address (above), or add a Service Auth policy for `/api/v1/*`.
+- **Chrome extension can't reach it:** with *Lock it to the tunnel*, check the service token in its options and that its Client ID is in `LIFEOS_CF_SERVICE_TOKEN_IDS`. Otherwise use the Tailscale address (above).
+- **403 on the API or MCP in tunnel-only mode:** the request had no Access token. Check the Service Auth policy, the `CF-Access-Client-*` headers, and `LIFEOS_CF_SERVICE_TOKEN_IDS`.
 - **Telegram bot silent:** the worker must be running (polling mode). Check `docker compose logs worker`.
 - **"Too many requests" (429):** an address was locked out after 10 bad credentials, or a token passed 120 requests a minute (`LIFEOS_RATE_LIMIT_PER_MIN`). It clears by itself.
 - **Container restarts, "unable to open database":** the volume must be writable by uid 1000 (`node`). With a bind mount: `chown 1000:1000 ./data`.

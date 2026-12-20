@@ -7,7 +7,7 @@ const certs = `http://127.0.0.1:${(srv.address() as any).port}/certs`;
 const { checkAccess } = await import("../src/lib/access.ts");
 const TEAM = "myteam.cloudflareaccess.com", AUD = "aud-123", ME = "me@example.com";
 const env = { LIFEOS_CF_TEAM_DOMAIN: "myteam", LIFEOS_CF_AUD: AUD, LIFEOS_ADMIN_EMAIL: ME, LIFEOS_CF_CERTS_URL: certs };
-const tok = (o: { key?: any; aud?: string; email?: string; iss?: string; exp?: string | number | null; alg?: string } = {}) => { let j = new SignJWT({ email: o.email ?? ME }).setProtectedHeader({ alg: (o.alg ?? "RS256") as any, kid: "k1" }).setAudience(o.aud ?? AUD).setIssuer(o.iss ?? `https://${TEAM}`).setIssuedAt(); if (o.exp !== null) j = j.setExpirationTime(o.exp ?? "1h"); return j.sign(o.key ?? good.privateKey); };
+const tok = (o: { key?: any; aud?: string; email?: string; iss?: string; exp?: string | number | null; alg?: string; cn?: string } = {}) => { let j = new SignJWT(o.cn ? { email: "", common_name: o.cn, type: "app" } : { email: o.email ?? ME }).setProtectedHeader({ alg: (o.alg ?? "RS256") as any, kid: "k1" }).setAudience(o.aud ?? AUD).setIssuer(o.iss ?? `https://${TEAM}`).setIssuedAt(); if (o.exp !== null) j = j.setExpirationTime(o.exp ?? "1h"); return j.sign(o.key ?? good.privateKey); };
 const run = (jwt: string | null | undefined, e = env, path = "/tasks", emailHeader?: string) => checkAccess({ pathname: path, jwt, emailHeader }, e);
 let n = 0; const ok = (m: string) => { n++; console.log("  ✓", m); };
 assert.equal((await run(await tok())).ok, true); ok("a correctly signed token for the admin email is allowed");
@@ -27,4 +27,17 @@ assert.equal((await run(null, { LIFEOS_FAIL_CLOSED: "1" })).ok, false); ok("fail
 assert.equal((await run(await tok(), { LIFEOS_CF_TEAM_DOMAIN: "myteam", LIFEOS_CF_AUD: AUD, LIFEOS_CF_CERTS_URL: certs })).ok, true); ok("without an admin email, any valid token for the application is allowed (as before)");
 assert.equal((await run(null, {})).ok, true); ok("with nothing configured the app is open (as before: put it behind Access)");
 assert.equal((await run(null, { LIFEOS_REQUIRE_CF_ACCESS: "1" })).ok, false); assert.equal((await run(null, { LIFEOS_REQUIRE_CF_ACCESS: "1" }, "/", "a@b.c")).ok, true); ok("the basic header mode still works");
+// tunnel-only: everything but health needs a verified Access token, and listed service tokens reach only the API and MCP
+const SVC = "abc123.access", tenv = { ...env, LIFEOS_TUNNEL_ONLY: "1", LIFEOS_CF_SERVICE_TOKEN_IDS: ` other.access , ${SVC}` };
+for (const p of ["/api/v1/tasks", "/api/inbound/x", "/api/ical/x", "/api/telegram/x", "/tasks", "/api/ping"]) assert.equal((await run(null, tenv, p)).ok, false, p);
+ok("tunnel-only: the API, webhooks, feeds and pages all refuse a request without an Access token (e.g. via the host, a LAN or a tailnet)");
+assert.equal((await run(null, tenv, "/api/health")).ok, true); ok("tunnel-only: health stays open for the container's own health check");
+assert.equal((await run(await tok(), tenv, "/tasks")).ok, true); assert.equal((await run(await tok(), tenv, "/api/v1/tasks")).ok, true); ok("tunnel-only: you, signed in through Access, reach pages and the API");
+assert.equal((await run(await tok({ email: "someone@else.com" }), tenv, "/api/v1/tasks")).ok, false); ok("tunnel-only: someone else's Access token is refused on the API too");
+assert.equal((await run(await tok({ cn: SVC }), tenv, "/api/v1/tasks")).ok, true); assert.equal((await run(await tok({ cn: SVC }), tenv, "/mcp")).ok, true); ok("tunnel-only: a listed service token reaches the API and MCP");
+for (const p of ["/tasks", "/settings", "/api/ping", "/api/export"]) assert.equal((await run(await tok({ cn: SVC }), tenv, p)).ok, false, p);
+ok("a service token never reaches the web UI or its internal routes");
+assert.equal((await run(await tok({ cn: "unlisted.access" }), tenv, "/api/v1/tasks")).ok, false); assert.equal((await run(await tok({ cn: "unlisted.access" }), env)).ok, false); ok("an unlisted service token is refused (tunnel-only, or with an admin email)");
+assert.equal((await run(await tok({ cn: SVC, key: other.privateKey }), tenv, "/api/v1/tasks")).ok, false); ok("a forged service token is refused");
+assert.equal((await run(await tok(), { LIFEOS_TUNNEL_ONLY: "1" }, "/tasks")).ok, false); assert.equal((await run(null, { LIFEOS_TUNNEL_ONLY: "1" }, "/api/v1/tasks")).ok, false); ok("tunnel-only without the Access settings refuses everything (fails closed)");
 srv.close(); console.log(`  ${n} checks`);

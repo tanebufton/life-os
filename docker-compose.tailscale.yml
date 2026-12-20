@@ -1,0 +1,8 @@
+# Optional, and NOT for LIFEOS_TUNNEL_ONLY=1 setups: publishes web and mcp on the host's loopback (127.0.0.1) so `tailscale serve`
+# on the host can reach them. Turn it on by adding this line to .env (docker compose and ./update.sh both read it):
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.tailscale.yml
+services:
+  web:
+    ports: ["127.0.0.1:3000:3000"]
+  mcp:
+    ports: ["127.0.0.1:3737:3737"]
