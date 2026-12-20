@@ -31,7 +31,7 @@ setSetting("backup_secret", "s3cr3t");
 const lastOk = B.status().lastOk; await mode("corrupt"); await rejects(() => B.runBackup(), "decrypt", /damaged/); assert.equal(B.status().lastOk, lastOk); assert.match(B.status().lastError!, /^decrypt:/); await mode("ok"); assert.equal((await B.list()).length, 1); ok("corrupted upload: detected, reported, bad object removed, last good backup untouched");
 await mode("deny"); await rejects(() => B.runBackup(), "upload", /Access denied/); await mode("ok"); assert.equal((await B.list()).length, 1); ok("denied upload: clear error, nothing partial left behind");
 // broken-reference backup must roll back
-const snap = B.snapshot(TMP + "/bad.db"); const Database = (await import("better-sqlite3")).default; const d = new Database(TMP + "/bad.db"); d.pragma("foreign_keys=OFF"); d.prepare("UPDATE tasks SET project_id=9999 WHERE id=(SELECT min(id) FROM tasks)").run(); d.close();
+const snap = B.snapshot(TMP + "/bad.db"); const { openFile } = await import("../src/lib/sqlite.ts"); const d = openFile(TMP + "/bad.db"); d.pragma("foreign_keys=OFF"); d.prepare("UPDATE tasks SET project_id=9999 WHERE id=(SELECT min(id) FROM tasks)").run(); d.close();
 await new (S3Client as any)({ region: "auto", endpoint: "http://127.0.0.1:4600", forcePathStyle: true, credentials: { accessKeyId: "a", secretAccessKey: "b" }, requestChecksumCalculation: "WHEN_REQUIRED" }).send(new PutObjectCommand({ Bucket: "bk", Key: "lifeos/lifeos-99990101T000000Z-bad00000.db.enc", Body: B.seal(fs.readFileSync(TMP + "/bad.db"), "correct horse") }));
 const live = titles(); await rejects(() => B.restore("lifeos/lifeos-99990101T000000Z-bad00000.db.enc"), "restore", /broken references/); assert.deepEqual(titles(), live); assert.equal(db.pragma("foreign_keys", { simple: true }), 1); ok("restore that would break references is rolled back; live data untouched; foreign keys back on");
 
@@ -47,7 +47,7 @@ setSetting("backup_enabled", "0"); assert.equal(B.isDue(Date.now() + 99 * 3600_0
 
 // ---- restoring a backup made by the PREVIOUS release (no board columns, no new tables) must not break the board
 {
-  const Database2 = (await import("better-sqlite3")).default; const legacy = fs.readFileSync("tests/fixtures/legacy-v0.db"); const lt = new Database2("tests/fixtures/legacy-v0.db", { readonly: true }); const legacyTasks = (lt.prepare("SELECT count(*) c FROM tasks").get() as any).c; lt.close();
+   const legacy = fs.readFileSync("tests/fixtures/legacy-v0.db"); const lt = openFile("tests/fixtures/legacy-v0.db", { readonly: true }); const legacyTasks = (lt.prepare("SELECT count(*) c FROM tasks").get() as any).c; lt.close();
   await new (S3Client as any)({ region: "auto", endpoint: "http://127.0.0.1:4600", forcePathStyle: true, credentials: { accessKeyId: "a", secretAccessKey: "b" }, requestChecksumCalculation: "WHEN_REQUIRED" }).send(new PutObjectCommand({ Bucket: "bk", Key: "lifeos/lifeos-99990102T000000Z-legacy00.db.enc", Body: B.seal(legacy, "correct horse") }));
   const Stat = await import("../src/lib/statuses.ts"); Stat.addColumn(null, "Review", "doing"); // a custom column that the old backup knows nothing about
   await B.restore("lifeos/lifeos-99990102T000000Z-legacy00.db.enc");

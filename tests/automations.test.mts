@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 const A = await import("../src/lib/automations.ts"); const T = await import("../src/lib/tasks.ts"); const { db, dbFile } = await import("../src/lib/db.ts"); const { today } = await import("../src/lib/time.ts"); const { addDays } = await import("../src/lib/dates.ts");
-const Database = (await import("better-sqlite3")).default;
+const { openFile } = await import("../src/lib/sqlite.ts");
 let n = 0; const ok = (m: string) => { n++; console.log("  ✓", m); };
 const t0 = today();
 db.prepare("INSERT INTO statuses (project_id, key, name, kind, position) VALUES (NULL, 'today', 'Today', 'doing', 1)").run();
 const rev = () => (db.prepare("SELECT rev FROM data_rev WHERE id=1").get() as { rev: number }).rev;
 const r0 = rev(); T.createTask({ title: "bump" }); assert.ok(rev() > r0); ok("any change bumps the change counter");
-const other = new Database(dbFile); const r1 = rev(); other.prepare("UPDATE tasks SET title='bump2' WHERE title='bump'").run(); other.close(); assert.ok(rev() > r1); ok("a change from another connection (the worker, the MCP server) bumps it too");
+const other = openFile(dbFile); const r1 = rev(); other.prepare("UPDATE tasks SET title='bump2' WHERE title='bump'").run(); other.close(); assert.ok(rev() > r1); ok("a change from another connection (the worker, the MCP server) bumps it too");
 
 const first = T.createTask({ title: "Already in Today", due: addDays(t0, 5) }); db.prepare("UPDATE tasks SET status='today', position=100 WHERE id=?").run(first);
 const due = T.createTask({ title: "Due today", due: t0 }), later = T.createTask({ title: "Due in ten days", due: addDays(t0, 10) }), none = T.createTask({ title: "No date" }), dn = T.createTask({ title: "Finished", due: t0 }); T.completeTask(dn);

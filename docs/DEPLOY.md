@@ -151,9 +151,29 @@ If you run `./update.sh` straight after pushing, it waits for GitHub to finish (
 
 Database migrations run automatically on start. The data lives in the `lifeos-data` volume and survives updates.
 
+## Encryption at rest
+Set `LIFEOS_DB_KEY` in `.env` to a long random secret (`openssl rand -base64 32`), save the same value in your password manager, and run `./update.sh` (or `docker compose up -d`). On that start LifeOS:
+
+1. writes an encrypted copy of the database, checks it opens with the key, passes the integrity check and holds exactly the same rows,
+2. only then swaps it in, keeping the unencrypted original as `lifeos.db.pre-encryption-<time>` for 7 days (then it's deleted automatically; delete it sooner once you're happy),
+3. encrypts the existing upgrade and restore safety copies in place.
+
+If any step fails, the original is left as it was and the app stops with the reason in `docker compose logs web`. From then on, the safety copies and backup snapshots are encrypted too, and Settings → Sign-in & security shows ✓ next to *Database encrypted on disk*.
+
+What it protects: a copy of the disk, a VPS snapshot or the Docker volume is unreadable without the key. What it doesn't: someone who gets into the running server, since the key is in `.env` there.
+
+- **Missing or wrong key:** the app refuses to start and says so (it never opens an empty database in place of yours). Put the right key back in `.env`.
+- **Inspecting the file by hand:** it's standard SQLCipher 4, so `sqlcipher lifeos.db` then `PRAGMA key = '<your key>';` opens it.
+- **Turning it off** isn't automatic. Restore a backup onto an install without a key instead.
+
 ## Backups and recovery
-Primary protection is the R2 backup (encrypted, verified). To recover on a new machine: install as above, put `LIFEOS_BACKUP_ENDPOINT/BUCKET/KEY_ID/SECRET/PASSPHRASE` in `.env`, start it, open Settings → Backup, and **Restore**. Keep your passphrase somewhere safe: without it a backup can't be opened.
-Local copy any time: `docker compose exec web node -e "require('better-sqlite3')('/data/lifeos.db').exec(\"VACUUM INTO '/data/copy.db'\")"`.
+Primary protection is the R2 backup (encrypted with your passphrase, verified after every upload). Put `LIFEOS_BACKUP_SECRET` and `LIFEOS_BACKUP_PASSPHRASE` in `.env` rather than Settings; LifeOS then never keeps them in the database, and removes a copy typed into Settings earlier. The worker log warns at start-up if the passphrase or the database key is missing.
+
+**To recover on a new machine** you need two secrets from your password manager: `LIFEOS_DB_KEY` and the backup passphrase. Install as above, put `LIFEOS_DB_KEY` and `LIFEOS_BACKUP_ENDPOINT/BUCKET/KEY_ID/SECRET/PASSPHRASE` in `.env`, start it, open Settings → Data → Backup, and **Restore**. Backups made before encryption was turned on restore too (they only need the passphrase).
+
+**Practise it once:** check that both secrets in your password manager match `.env` on the server, then press **Verify** next to the newest backup in Settings → Data → Backup. It downloads that backup, decrypts it with the passphrase and integrity-checks it with the database key, without touching your live data.
+
+Local copy any time: `docker compose exec web node -e "const D=require('better-sqlite3-multiple-ciphers'),d=new D('/data/lifeos.db');if(process.env.LIFEOS_DB_KEY){d.pragma(\"cipher='sqlcipher'\");d.pragma('legacy=4');d.key(Buffer.from(process.env.LIFEOS_DB_KEY))}d.exec(\"VACUUM INTO '/data/copy.db'\")"` (the copy is encrypted with the same key).
 
 ## Troubleshooting
 - **403 Forbidden on every page:** the Access token isn't being verified. Check `LIFEOS_CF_TEAM_DOMAIN` (just the team name or the full `team.cloudflareaccess.com`) and `LIFEOS_CF_AUD`, and that the hostname is protected by that Access application.

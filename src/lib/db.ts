@@ -1,4 +1,4 @@
-import Database from "better-sqlite3";
+import { Database, dbKey, encryptFile, isPlainFile, KeyError, openFile, unlock } from "./sqlite";
 import path from "node:path";
 import fs from "node:fs";
 
@@ -213,9 +213,65 @@ export function repairStatuses(d: Database.Database): number {
   return n;
 }
 
+// ---- encryption at rest (LIFEOS_DB_KEY, see sqlite.ts)
+const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const tableCounts = (d: Database.Database) => (d.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all() as { name: string }[]).map((t) => `${t.name}:${(d.prepare(`SELECT count(*) c FROM "${t.name}"`).get() as { c: number }).c}`).join("\n");
+const PRE_ENCRYPTION = ".pre-encryption-", KEEP_PLAIN_DAYS = 7;
+/** Copies of the database the app keeps next to it (upgrade and restore safety copies). They hold your data too, so they're encrypted with it. */
+const sideCopies = (dir: string) => { try { return fs.readdirSync(dir).filter((f) => (f.startsWith(`${path.basename(file)}.pre-upgrade-`) || /^pre-restore-.*\.db$/.test(f))).map((f) => path.join(dir, f)); } catch { return []; } };
+/**
+ * The first start with LIFEOS_DB_KEY set encrypts the existing database. It writes an encrypted copy, checks it opens with the key, passes the
+ * integrity check and holds exactly the same rows, and only then swaps it in. The plain original is kept as lifeos.db.pre-encryption-<time>
+ * for 7 days in case anything is wrong, then deleted (delete it sooner yourself once you're happy). Web, worker and MCP may start together,
+ * so one process does the work while the others wait. If any step fails, the original is left untouched and the app stops with the reason.
+ */
+export function encryptAtRest(key = dbKey()) {
+  if (!key) { if (fs.existsSync(file) && !isPlainFile(file)) throw new KeyError(`The LifeOS database is encrypted, and LIFEOS_DB_KEY isn't set. Put the key back in .env.`); return; }
+  const dir = path.dirname(file);
+  for (const f of fs.readdirSync(dir).filter((f) => f.startsWith(path.basename(file) + PRE_ENCRYPTION))) { // the plain copy from the switch-over, after a week
+    const p = path.join(dir, f); try { if (Date.now() - fs.statSync(p).mtimeMs > KEEP_PLAIN_DAYS * 86400_000) fs.unlinkSync(p); } catch { /* best effort */ }
+  }
+  const fresh = () => !fs.existsSync(file) || fs.statSync(file).size === 0;
+  if (!fresh() && !isPlainFile(file) && !sideCopies(dir).some(isPlainFile)) return; // already encrypted: the usual case
+  const lock = file + ".encrypting";
+  for (let waited = 0; ; waited += 250) {
+    try { fs.closeSync(fs.openSync(lock, "wx")); break; } catch (e) { if ((e as { code?: string }).code !== "EEXIST") throw e; }
+    try { if (Date.now() - fs.statSync(lock).mtimeMs > 10 * 60_000) { fs.unlinkSync(lock); continue; } } catch { continue; } // left behind by a crash
+    if (waited > 5 * 60_000) throw new Error("Timed out waiting for another LifeOS process to finish encrypting the database.");
+    sleep(250);
+  }
+  try {
+    // A brand-new database is created here, under the lock: an encrypted file gets a random salt when it's first written, so two processes
+    // creating it at the same moment would each pick their own and one of them couldn't read the result.
+    if (fresh()) { const n = unlock(new Database(file), key); try { n.pragma("journal_mode = WAL"); } finally { n.close(); } }
+    else if (isPlainFile(file)) {
+      const tmp = file + ".encrypting.tmp"; for (const x of ["", "-wal", "-shm", "-journal"]) fs.rmSync(tmp + x, { force: true });
+      const p = new Database(file); let before: string;
+      try { p.pragma("busy_timeout = 15000"); before = tableCounts(p); p.prepare("VACUUM INTO ?").run(tmp); } finally { p.close(); }
+      encryptFile(tmp, key);
+      if (isPlainFile(tmp)) throw new Error("Encrypting the database didn't take effect; nothing was changed.");
+      const e = openFile(tmp, {}, key);
+      try {
+        const ic = e.pragma("integrity_check", { simple: true }); if (ic !== "ok") throw new Error(`The encrypted copy failed its integrity check (${String(ic)}); nothing was changed.`);
+        if (tableCounts(e) !== before) throw new Error("The encrypted copy doesn't hold the same rows as the original; nothing was changed.");
+      } finally { e.close(); }
+      const keep = file + PRE_ENCRYPTION + new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+      fs.renameSync(file, keep);
+      for (const x of ["-wal", "-shm"]) if (fs.existsSync(file + x)) fs.renameSync(file + x, keep + x); // belong to the plain file (normally already gone after a clean close)
+      fs.renameSync(tmp, file);
+      console.warn(`[lifeos] The database is now encrypted at rest. The unencrypted original was kept as ${path.basename(keep)} and will be deleted after ${KEEP_PLAIN_DAYS} days.`);
+    }
+    for (const c of sideCopies(dir)) if (isPlainFile(c)) { try { encryptFile(c, key); } catch (e) { console.warn(`[lifeos] Couldn't encrypt ${path.basename(c)}: ${(e as Error).message}`); } }
+  } finally { fs.rmSync(lock, { force: true }); }
+}
+
 const g = globalThis as unknown as { __db?: Database.Database };
 export const db = (g.__db ??= (() => {
-  const d = new Database(file);
+  encryptAtRest();
+  const d = unlock(new Database(file));
+  try { d.prepare("SELECT count(*) FROM sqlite_master").get(); } catch (e) {
+    d.close(); if ((e as { code?: string }).code === "SQLITE_NOTADB") throw new KeyError("The LifeOS database can't be opened with LIFEOS_DB_KEY. It was encrypted with a different key."); throw e;
+  }
   d.pragma("busy_timeout = 15000"); // web app, worker and MCP server (and parallel build workers) share this file
   d.pragma("journal_mode = WAL");
   d.pragma("foreign_keys = ON");

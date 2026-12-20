@@ -48,6 +48,8 @@ On a phone it uses a bottom bar (which can hold a project of your choice), a sli
 
 **Your data, safe**
 - Encrypted, verified backups to your own Cloudflare R2 bucket, with a one-click restore and undo.
+- Optional encryption at rest: set `LIFEOS_DB_KEY` and the database and its copies are encrypted on disk ([details](docs/DEPLOY.md#encryption-at-rest)).
+- Settings → Sign-in & security shows who's signed in through Cloudflare Access, when the session ends, a sign-out button, and a checklist of what's protected.
 - Every upgrade makes a copy of your database first. Schema changes are additive.
 - Features that have been removed over time (habits, journal, budgets, subscriptions, people, news, music, weather) leave their data in the database and in the JSON export; nothing is deleted.
 

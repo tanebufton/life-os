@@ -2,7 +2,7 @@
 // The local file stays the live database. A backup is only reported as successful after it has been
 // downloaded again, decrypted and checked, so a failed run never leaves a bad "latest" backup behind.
 import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import Database from "better-sqlite3";
+import { attachFile, openFile } from "./sqlite";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -17,7 +17,17 @@ const MAGIC = Buffer.from("LOSB1");
 const env = (k: string) => process.env[`LIFEOS_BACKUP_${k}`];
 
 export type Config = { endpoint: string; bucket: string; keyId: string; secret: string; passphrase: string; prefix: string; keep: number; hours: number; enabled: boolean };
+/** The two secrets that can open or reach your backups. Set in .env, they are never kept in the database (which is itself backed up). */
+const SECRETS = { secret: "SECRET", passphrase: "PASSPHRASE" } as const;
+export const secretsFromEnv = () => ({ secret: !!env("SECRET"), passphrase: !!env("PASSPHRASE") });
+/** Removes a copy of a backup secret from the database once .env provides it (it may have been typed into Settings earlier, or come back with a restore). */
+export function purgeSecretsFromDb() {
+  for (const [k, e] of Object.entries(SECRETS)) if (env(e) && getSetting(`backup_${k}`) !== undefined) setSetting(`backup_${k}`, null);
+}
+/** Backup secrets still stored in the database rather than .env (shown as a warning in Settings). */
+export const secretsInDb = () => Object.keys(SECRETS).filter((k) => !!getSetting(`backup_${k}`));
 export function config(): Config {
+  purgeSecretsFromDb();
   const s = (k: string) => getSetting(`backup_${k}`) ?? "";
   const ep = env("ENDPOINT") || s("endpoint");
   return {
@@ -66,7 +76,7 @@ const rm = (f: string) => { for (const x of ["", "-wal", "-shm"]) try { fs.unlin
 export type Check = { rows: number; tables: number; hash: string };
 /** Integrity-check a database file and fingerprint its contents (table names and row counts). */
 export function inspect(file: string): Check {
-  const d = new Database(file, { readonly: true });
+  const d = openFile(file, { readonly: true });
   try {
     const ic = d.pragma("integrity_check", { simple: true }); if (ic !== "ok") throw new BackupError("integrity", `Database failed its integrity check: ${String(ic)}`);
     const names = (d.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all() as { name: string }[]).map((t) => t.name);
@@ -145,7 +155,7 @@ const KEEP_SETTINGS = /^backup_/;
 function applyFile(file: string) {
   const names = (d: { prepare: typeof db.prepare }) => (d.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all() as { name: string }[]).map((t) => t.name);
   const keep = db.prepare("SELECT key, value FROM settings WHERE key LIKE 'backup\\_%' ESCAPE '\\'").all() as { key: string; value: string }[];
-  db.pragma("foreign_keys = OFF"); db.prepare("ATTACH DATABASE ? AS r").run(file);
+  db.pragma("foreign_keys = OFF"); attachFile(db, file, "r");
   try {
     const live = names(db), cols = (schema: string, t: string) => (db.prepare(`PRAGMA ${schema}.table_info("${t}")`).all() as { name: string }[]).map((c) => c.name);
     const inBackup = new Set((db.prepare("SELECT name FROM r.sqlite_master WHERE type='table'").all() as { name: string }[]).map((t) => t.name));
@@ -161,6 +171,7 @@ function applyFile(file: string) {
       const bad = db.pragma("foreign_key_check") as unknown[]; if (bad.length) throw new BackupError("restore", `Restored data has ${bad.length} broken references; nothing was changed.`);
       const ins = db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value");
       for (const k of keep) if (KEEP_SETTINGS.test(k.key)) ins.run(k.key, k.value); // your current backup credentials survive a restore
+      purgeSecretsFromDb(); // an older backup may carry secrets that now live in .env
     })();
   } finally { try { db.exec("DETACH DATABASE r"); } catch { /* not attached */ } db.pragma("foreign_keys = ON"); }
 }

@@ -264,6 +264,8 @@ function WorkspaceMenu({ editing, onEdit, onReset, hiddenPages }: { editing: boo
           <button role="menuitem" className={item} onClick={() => { onReset(); setOpen(false); }}><Icon name="undo" size={15} className="text-mute" />Reset sidebar order</button>
           <Link role="menuitem" href="/settings" onClick={() => setOpen(false)} className={item}><Icon name="settings" size={15} className="text-mute" />Settings</Link>
           <button role="menuitem" className={item} onClick={() => { openHelp(); setOpen(false); }}><Icon name="keyboard" size={15} className="text-mute" />Keyboard shortcuts</button>
+          <Link role="menuitem" href="/settings?tab=security" onClick={() => setOpen(false)} className={item}><Icon name="key" size={15} className="text-mute" />Sign-in & security</Link>
+          <a role="menuitem" href="/cdn-cgi/access/logout" className={item}><Icon name="ext" size={15} className="text-mute" />Sign out</a>
           {hiddenPages.length > 0 && <><div className="mx-2 my-1.5 border-t" /><div className="px-2.5 pb-1 text-[11px] font-semibold text-dim">More pages</div>
             {hiddenPages.map((p) => <Link key={p.href} role="menuitem" href={p.href} onClick={() => setOpen(false)} className={item}><Icon name={p.icon} size={15} className="text-mute" />{p.label}</Link>)}</>}
         </div>
