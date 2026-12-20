@@ -12,7 +12,7 @@ const refresh = () => revalidatePath("/settings");
 export async function backupSave(fd: FormData) {
   try {
     for (const k of ["endpoint", "bucket", "key_id", "prefix"]) if (fd.has(k)) setSetting(`backup_${k}`, s(fd, k) || null);
-    for (const k of ["secret", "passphrase"]) if (s(fd, k)) setSetting(`backup_${k}`, s(fd, k));
+    const env = B.secretsFromEnv(); for (const k of ["secret", "passphrase"] as const) if (s(fd, k) && !env[k]) setSetting(`backup_${k}`, s(fd, k)); // a secret set in .env is never copied into the database
     const keep = Number(s(fd, "keep")), hours = Number(s(fd, "hours")); if (keep >= 1 && keep <= 365) setSetting("backup_keep", String(Math.floor(keep))); if (hours >= 1 && hours <= 720) setSetting("backup_hours", String(Math.floor(hours)));
     refresh(); return okv({ message: "Saved." });
   } catch (e) { return fail(e); }

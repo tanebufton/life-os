@@ -48,3 +48,12 @@ export function accessEmail(jwt?: string | null): string | null {
   if (!jwt) return null;
   try { const p = JSON.parse(Buffer.from(jwt.split(".")[1] ?? "", "base64url").toString("utf8")); return typeof p.email === "string" ? p.email : null; } catch { return null; }
 }
+
+/** The Cloudflare Access session behind this request (who, when it started, when it ends), for display only. Same trust as accessEmail. */
+export function accessSession(jwt?: string | null): { email: string | null; issued: number | null; expires: number | null } | null {
+  if (!jwt) return null;
+  try {
+    const p = JSON.parse(Buffer.from(jwt.split(".")[1] ?? "", "base64url").toString("utf8"));
+    return { email: typeof p.email === "string" ? p.email : null, issued: typeof p.iat === "number" ? p.iat * 1000 : null, expires: typeof p.exp === "number" ? p.exp * 1000 : null };
+  } catch { return null; }
+}

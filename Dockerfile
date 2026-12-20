@@ -12,7 +12,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # One network install, shared by both stages below (two parallel installs competed for CPU on small servers and each took twice as long).
 FROM base AS deps-all
 COPY package.json package-lock.json ./
-# better-sqlite3 ships a prebuilt binary for common platforms, so no compiler is needed. If there isn't one, install a compiler and try again.
+# better-sqlite3-multiple-ciphers (SQLite with SQLCipher encryption) ships a prebuilt binary for common platforms, so no compiler is needed. If there isn't one, install a compiler and try again.
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund --prefer-offline \
  || (apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/* && npm ci --no-audit --no-fund)
 

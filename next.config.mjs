@@ -17,6 +17,6 @@ const fast = process.env.LIFEOS_FAST_BUILD === "1";
 export default {
   ...(fast ? { typescript: { ignoreBuildErrors: true }, eslint: { ignoreDuringBuilds: true }, outputFileTracingExcludes: { "*": ["**/*"] } } : {}),
   async headers() { return [{ source: "/:path*", headers: securityHeaders }]; },
-  serverExternalPackages: ["better-sqlite3", "node-ical", "imapflow", "mailparser"],
+  serverExternalPackages: ["better-sqlite3-multiple-ciphers", "node-ical", "imapflow", "mailparser"],
   experimental: { serverActions: { bodySizeLimit: "8mb", ...(allowed.length ? { allowedOrigins: allowed } : {}) } }, // imports upload files through server actions
 };

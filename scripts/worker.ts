@@ -3,7 +3,8 @@ import { db } from "../src/lib/db";
 import { isOn } from "../src/lib/features";
 import { imapConfigured, pollMailbox } from "../src/lib/imap";
 import { runReminders } from "../src/lib/reminders";
-import { backupIfDue } from "../src/lib/backup";
+import { backupIfDue, config as backupConfig, missing as backupMissing, secretsInDb } from "../src/lib/backup";
+import { dbKey } from "../src/lib/sqlite";
 import { notify } from "../src/lib/notify";
 import { getSetting, setSetting } from "../src/lib/settings";
 import { pollOnce, tgMode, tgToken } from "../src/lib/telegram";
@@ -14,6 +15,15 @@ import { listDevices } from "../src/lib/webpush";
 
 setProcessActor("worker");
 const log = (...a: unknown[]) => console.log(new Date().toISOString().slice(11, 19), ...a);
+// Start-up security check: say plainly what isn't protected, once, in the worker's log.
+{
+  const c = backupConfig(), miss = backupMissing(c);
+  if (!dbKey()) log("warning: LIFEOS_DB_KEY isn't set, so the database is not encrypted at rest");
+  if (!c.passphrase) log("warning: no backup passphrase is set (LIFEOS_BACKUP_PASSPHRASE), so no encrypted backups can be made");
+  else if (miss.length) log(`warning: backups aren't fully set up; still needed: ${miss.join(", ")}`);
+  else if (!c.enabled) log("warning: automatic backups are off (Settings → Data → Backup)");
+  const inDb = secretsInDb(); if (inDb.length) log(`warning: the backup ${inDb.join(" and ")} are stored in the database; put them in .env (LIFEOS_BACKUP_SECRET / LIFEOS_BACKUP_PASSPHRASE) and they're removed from it`);
+}
 let busy = false;
 async function tick(n: number) {
   if (busy) return; busy = true;

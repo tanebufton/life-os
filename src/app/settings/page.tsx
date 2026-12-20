@@ -1,6 +1,9 @@
 import { InstallApp } from "@/components/installapp";
 import Link from "next/link";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { accessSession } from "@/lib/access";
+import { dbKey, isPlainFile } from "@/lib/sqlite";
+import { dbFile } from "@/lib/db";
 import { Icon } from "@/components/Icon";
 import { Panel } from "@/components/Panel";
 import { CopyBox, RegenButton, TestNotify, TokenManager } from "@/components/settingsui";
@@ -39,7 +42,7 @@ import { tgChat, tgLinkCode, tgMode, tgSecret, tgToken } from "@/lib/telegram";
 import { icalSecret, inboundSecret, listTokens } from "@/lib/tokens";
 
 export const dynamic = "force-dynamic";
-const TABS = [{ k: "general", label: "General" }, { k: "reminders", label: "Reminders" }, { k: "connect", label: "Connections" }, { k: "data", label: "Data" }];
+const TABS = [{ k: "general", label: "General" }, { k: "reminders", label: "Reminders" }, { k: "connect", label: "Connections" }, { k: "data", label: "Data" }, { k: "security", label: "Sign-in & security" }];
 const Code = ({ children }: { children: string }) => <pre className="overflow-x-auto rounded-md border bg-raise/60 p-2.5 text-xs leading-relaxed">{children}</pre>;
 const Section = ({ id, title, desc, children, i = 0, tab, cur }: { id?: string; title: string; desc: string; children: React.ReactNode; i?: number; tab: string; cur: string }) => (tab !== cur ? null :
   <section id={id} className="rise grid scroll-mt-16 gap-4 border-b py-7 first:pt-0 last:border-b-0 md:grid-cols-[240px_minmax(0,1fr)] md:gap-10" style={{ ["--i" as string]: i }}>
@@ -192,9 +195,45 @@ export default async function Settings({ searchParams }: { searchParams: Promise
 
 
 
+      {tab === "security" && await (async () => {
+        const jwt = h.get("cf-access-jwt-assertion") ?? (await cookies()).get("CF_Authorization")?.value, ses = accessSession(jwt), c = Backup.config(), st = Backup.status(), inDb = Backup.secretsInDb();
+        const at = (ms: number) => new Intl.DateTimeFormat("en-NZ", { dateStyle: "medium", timeStyle: "short", timeZone: tz() }).format(ms);
+        const admin = (process.env.LIFEOS_ADMIN_EMAIL ?? "").trim(), encrypted = !!dbKey() && !isPlainFile(dbFile);
+        const Row = ({ on, title, children }: { on: boolean; title: string; children: React.ReactNode }) => (
+          <li className="flex gap-3 px-4 py-3"><span className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] font-bold ${on ? "bg-ok/15 text-ok" : "bg-warn/15 text-warn"}`}>{on ? "✓" : "!"}</span><div className="min-w-0"><div className="text-[14px] font-medium">{title}</div><div className="text-xs leading-relaxed text-mute">{children}</div></div></li>);
+        return (<>
+          <Section cur={tab} tab="security" id="signin" i={0} title="Sign-in" desc="Cloudflare Access signs you in before LifeOS is reached. Who may sign in, how (email code, Google, a passkey) and how long a session lasts are set in Cloudflare Zero Trust.">
+            <Panel bodyClass="space-y-4 p-4">
+              {ses ? (<>
+                <dl className="grid gap-x-6 gap-y-2 text-[13px] sm:grid-cols-[auto_1fr]">
+                  <dt className="text-mute">Signed in as</dt><dd className="font-medium">{ses.email ?? "a service token"}</dd>
+                  {ses.issued && <><dt className="text-mute">Signed in</dt><dd className="tabular-nums">{at(ses.issued)}</dd></>}
+                  {ses.expires && <><dt className="text-mute">Session ends</dt><dd className="tabular-nums">{at(ses.expires)} <span className="text-dim">(then Cloudflare asks you to sign in again)</span></dd></>}
+                </dl>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a href="/cdn-cgi/access/logout" className="btn">Sign out</a>
+                  <a href="https://one.dash.cloudflare.com/" target="_blank" rel="noreferrer" className="btn">Manage in Cloudflare</a>
+                </div>
+                <p className="text-xs text-dim">Sign out ends your Cloudflare session on this device for every app behind Access. In Cloudflare: Zero Trust → Access → Applications sets who can sign in and the session length; My Team → Users lets you revoke a session on another device.</p>
+              </>) : <p className="text-[13px] text-mute">This request didn&apos;t come through Cloudflare Access, so there&apos;s no sign-in to show (for example when running LifeOS locally).</p>}
+            </Panel>
+          </Section>
+          <Section cur={tab} tab="security" id="protection" i={1} title="Protection" desc="What keeps your data private on this server. Each item is set in the server's .env file.">
+            <Panel><ul className="divide-y">
+              <Row on={process.env.LIFEOS_TUNNEL_ONLY === "1"} title="Only reachable through Cloudflare">{process.env.LIFEOS_TUNNEL_ONLY === "1" ? "Every request must carry a signed Cloudflare Access token (LIFEOS_TUNNEL_ONLY=1)." : "Set LIFEOS_TUNNEL_ONLY=1 so nothing but Cloudflare can reach LifeOS."}</Row>
+              <Row on={!!admin} title="Only you can sign in">{admin ? <>Access tokens must belong to {admin} (LIFEOS_ADMIN_EMAIL).</> : "Set LIFEOS_ADMIN_EMAIL to your email, so another person allowed by the same Cloudflare policy is still refused."}</Row>
+              <Row on={encrypted} title="Database encrypted on disk">{encrypted ? "The database, its safety copies and backup snapshots are encrypted with LIFEOS_DB_KEY. Keep that key in your password manager: without it they can't be opened." : "Set LIFEOS_DB_KEY to a long random secret (e.g. openssl rand -base64 32) and restart. The existing database is encrypted on the next start."}</Row>
+              <Row on={!!c.passphrase && Backup.configured(c) && c.enabled} title="Encrypted backups">{!c.passphrase ? "No backup passphrase is set (LIFEOS_BACKUP_PASSPHRASE)." : !Backup.configured(c) ? `Backups aren't fully set up. Still needed: ${Backup.missing(c).join(", ")}.` : !c.enabled ? "Set up, but automatic backups are off (Data tab)." : `Automatic, encrypted before they leave this server.${st.lastOk ? ` Last good backup ${at(Date.parse(st.lastOk))}.` : ""}`}</Row>
+              <Row on={inDb.length === 0} title="Backup secrets kept out of the database">{inDb.length ? `The backup ${inDb.map((k) => (k === "secret" ? "secret access key" : "passphrase")).join(" and ")} ${inDb.length > 1 ? "are" : "is"} stored in the database. Move ${inDb.length > 1 ? "them" : "it"} to .env.` : "They come from .env only."}</Row>
+            </ul></Panel>
+            <p className="mt-2 text-xs text-dim">To recover on a new server you need two secrets from your password manager: LIFEOS_DB_KEY and the backup passphrase.</p>
+          </Section>
+        </>);
+      })()}
+
       <Section cur={tab} tab="data" id="backup" i={8} title="Backup to Cloudflare R2" desc="An encrypted copy of your database in your own R2 bucket, so losing this machine doesn't lose your data. Each backup is downloaded again and verified before it counts. Your local database stays the live one.">
         {(() => { const c = Backup.config(), st = Backup.status(); return (
-          <Panel><BackupPanel init={{ account: (getSetting("backup_endpoint") ?? ""), bucket: c.bucket, keyId: c.keyId, prefix: c.prefix, keep: c.keep, hours: c.hours, hasSecret: !!c.secret, hasPass: !!c.passphrase, configured: Backup.configured(c), enabled: c.enabled, lastOk: st.lastOk, lastError: st.lastError, fromEnv: !!process.env.LIFEOS_BACKUP_ENDPOINT }} /></Panel>); })()}
+          <Panel><BackupPanel init={{ account: (getSetting("backup_endpoint") ?? ""), bucket: c.bucket, keyId: c.keyId, prefix: c.prefix, keep: c.keep, hours: c.hours, hasSecret: !!c.secret, hasPass: !!c.passphrase, configured: Backup.configured(c), enabled: c.enabled, lastOk: st.lastOk, lastError: st.lastError, fromEnv: !!process.env.LIFEOS_BACKUP_ENDPOINT, envSecret: Backup.secretsFromEnv().secret, envPass: Backup.secretsFromEnv().passphrase, inDb: Backup.secretsInDb() }} /></Panel>); })()}
       </Section>
 
       {(() => { const arch = db.prepare("SELECT id, name FROM projects WHERE archived=1 ORDER BY name").all() as { id: number; name: string }[]; return arch.length ? (
