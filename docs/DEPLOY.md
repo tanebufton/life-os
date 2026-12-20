@@ -73,7 +73,13 @@ There are five layers; each one alone would stop a stray request, together they 
 
 **1. No ports on the host.** `docker-compose.yml` publishes nothing: `cloudflared` reaches `web` (and `mcp`) over Docker's own network. Check with `docker compose ps` (the PORTS column shows only `3000/tcp`, no `0.0.0.0:` or `127.0.0.1:`) and `sudo ss -tlnp` (nothing on 3000 or 3737). If you used `tailscale serve` for LifeOS before, turn it off: `sudo tailscale serve reset`.
 
-*Shared tunnel on the host?* If one cloudflared on the host (not the one in this compose file) serves all your apps and LifeOS's hostname points at `http://localhost:3000`, add `COMPOSE_FILE=docker-compose.yml:docker-compose.localhost.yml` to `.env`. That publishes the ports on 127.0.0.1 only, and layer 2 still refuses anything there without an Access token. It also stops starting the bundled `cloudflared` (so `CLOUDFLARE_TUNNEL_TOKEN` isn't needed), as two connectors would split the tunnel's traffic.
+*Shared tunnel elsewhere?* If one cloudflared serves all your apps (not the one in this compose file), add `COMPOSE_FILE=docker-compose.yml:docker-compose.localhost.yml` to `.env`. It publishes the web app on one address only and stops the bundled `cloudflared` (two connectors would split the tunnel's traffic, and `CLOUDFLARE_TUNNEL_TOKEN` isn't needed).
+- Tunnel service `http://localhost:3000` (cloudflared on this machine): nothing else to set.
+- Tunnel service `http://192.168.x.x:3000` (this machine's LAN address): also set `LIFEOS_BIND=192.168.x.x`. Docker's published ports skip ufw, so limit port 3000 to the machine running cloudflared with Docker's own firewall chain (replace both addresses; persist it with `iptables-persistent` or a systemd unit):
+  ```bash
+  sudo iptables -I DOCKER-USER -p tcp -d <lifeos container net, e.g. 172.16.0.0/12> --dport 3000 ! -s <cloudflared machine's IP> -j DROP
+  ```
+  Leave that out only if you're fine relying on layer 2: with `LIFEOS_TUNNEL_ONLY=1` every other device on the LAN gets a 403 anyway.
 
 **2. The app checks Cloudflare's signature on every request.** In `.env`:
 ```bash
